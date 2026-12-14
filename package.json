@@ -1,0 +1,23 @@
+{
+  "name": "escape-room-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "build": "esbuild src/server/main.ts --bundle --packages=external --platform=node --target=node22 --format=esm --outfile=dist/server/main.js && esbuild src/client/main.ts --bundle --format=esm --outfile=dist/browser/main.js",
+    "check": "tsc --noEmit",
+    "start": "node dist/server/main.js"
+  },
+  "dependencies": {
+    "three": "0.180.0",
+    "ws": "8.21.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/three": "0.180.0",
+    "@types/ws": "^8.5.14",
+    "esbuild": "0.27.7",
+    "typescript": "5.9.3"
+  }
+}

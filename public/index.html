@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#211915">
+    <title>Escape Room Sim</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div id="viewport" aria-label="3D escape room"></div>
+
+    <main id="lobby-screen" class="screen">
+      <form id="lobby" class="lobby">
+        <h1>Escape Room</h1>
+        <label for="name">Display name</label>
+        <input id="name" name="name" maxlength="24" autocomplete="nickname" required>
+
+        <div class="lobby-action">
+          <label for="room">Room</label>
+          <div class="action-row">
+            <select id="room" name="room"></select>
+            <button id="create" type="submit" value="create" disabled>Create session</button>
+          </div>
+        </div>
+
+        <div class="lobby-action">
+          <label for="join-code">Join code</label>
+          <div class="action-row">
+            <input id="join-code" name="code" maxlength="12" autocomplete="off" spellcheck="false">
+            <button id="join" type="submit" value="join" class="secondary">Join session</button>
+          </div>
+        </div>
+        <p id="lobby-error" role="alert" hidden></p>
+      </form>
+    </main>
+
+    <section id="load-screen" class="screen" aria-label="Room status" hidden>
+      <p id="loading" role="status">Loading…</p>
+      <button id="enter" type="button" hidden>Enter room</button>
+      <button id="retry" type="button" hidden>Retry</button>
+    </section>
+
+    <div id="hud" hidden>
+      <div class="hud-top">
+        <button id="session" class="tag" type="button" aria-label="Session menu"></button>
+        <span id="inventory" class="tag" hidden></span>
+      </div>
+      <div id="crosshair" aria-hidden="true"></div>
+      <p id="prompt" class="tag" hidden></p>
+      <p id="feedback" class="tag" role="status" hidden></p>
+      <p id="controls" hidden>WASD to move · Mouse to look · E to interact</p>
+    </div>
+
+    <dialog id="puzzle" aria-labelledby="puzzle-title">
+      <h2 id="puzzle-title"></h2>
+      <div id="puzzle-content"></div>
+      <p id="puzzle-error" role="alert" hidden></p>
+      <button id="close-puzzle" class="secondary" type="button">Back to room</button>
+    </dialog>
+
+    <dialog id="session-menu" aria-labelledby="session-title">
+      <h2 id="session-title">Session</h2>
+      <label for="share-code">Join code</label>
+      <div class="action-row">
+        <input id="share-code" readonly>
+        <button id="copy-code" class="secondary" type="button">Copy</button>
+      </div>
+      <label for="rejoin-link">Your rejoin link</label>
+      <div class="action-row">
+        <input id="rejoin-link" readonly>
+        <button id="copy-link" class="secondary" type="button">Copy</button>
+      </div>
+      <div class="dialog-actions">
+        <button id="resume-room" type="button">Resume room</button>
+        <button id="leave-room" class="secondary" type="button">Return to lobby</button>
+      </div>
+    </dialog>
+
+    <section id="complete-screen" class="screen" aria-label="Room result" hidden>
+      <div class="completion">
+        <h1>Room escaped</h1>
+        <div class="dialog-actions">
+          <button id="save-completed-link" type="button">Rejoin link</button>
+          <button id="leave-completed" class="secondary" type="button">Return to lobby</button>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

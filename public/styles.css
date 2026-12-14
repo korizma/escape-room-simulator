@@ -1,0 +1,161 @@
+:root {
+  color-scheme: dark;
+  --off-white: #f2e8d8;
+  --espresso: #211915;
+  --walnut: #392b25;
+  --warm-brown: #594437;
+  --brass: #c79d58;
+  --muted: #ccbdad;
+  --error: #f2b9a1;
+  font: 16px/1.45 'Trebuchet MS', system-ui, sans-serif;
+  color: var(--off-white);
+  background: var(--espresso);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body { margin: 0; }
+
+button, input, select { font: inherit; }
+
+button {
+  color: var(--espresso);
+  background: var(--off-white);
+  border: 1px solid var(--off-white);
+  border-radius: 4px;
+  padding: 0.6rem 0.85rem;
+  font-weight: 700;
+  line-height: 1.2;
+  min-height: 2.6rem;
+  cursor: pointer;
+}
+
+button:hover { background: #fff5e7; }
+button:disabled { opacity: 0.55; cursor: default; }
+button.secondary { background: var(--walnut); color: var(--off-white); border-color: #806858; }
+button.secondary:hover { background: var(--warm-brown); }
+
+:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+
+input, select {
+  color: var(--off-white);
+  background: var(--walnut);
+  border: 1px solid #806858;
+  border-radius: 4px;
+  min-width: 0;
+  min-height: 2.6rem;
+  padding: 0.5rem 0.65rem;
+}
+
+label { color: var(--muted); font-size: 0.875rem; display: block; margin-bottom: 0.3rem; }
+h1, h2, p { margin: 0; }
+h1 { font: 400 clamp(2.5rem, 9vw, 4rem)/0.98 Georgia, serif; letter-spacing: -0.045em; }
+h2 { font: 400 2rem/1.05 Georgia, serif; letter-spacing: -0.025em; }
+
+#viewport, .screen { position: fixed; inset: 0; }
+#viewport canvas { display: block; width: 100%; height: 100%; }
+
+.screen {
+  background: var(--espresso);
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  overflow: auto;
+  isolation: isolate;
+}
+
+.lobby { width: min(100%, 25rem); }
+.lobby h1 { margin-bottom: 2rem; }
+.lobby > input { width: 100%; }
+.lobby-action { margin-top: 1.2rem; }
+
+.action-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.action-row input { width: 100%; }
+#join-code, #share-code { text-transform: uppercase; letter-spacing: 0.1em; }
+
+#lobby-error, #puzzle-error { color: var(--error); margin-top: 0.65rem; }
+#loading { font-size: 1rem; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; }
+.hud-top { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.75rem; }
+.hud-top button { pointer-events: auto; }
+
+.tag {
+  border: 1px solid #806858;
+  border-radius: 4px;
+  color: var(--off-white);
+  background: var(--espresso);
+  min-height: auto;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.875rem;
+}
+
+button.tag:hover { background: var(--walnut); }
+
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--off-white);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px #211915a0;
+}
+
+#prompt, #feedback, #controls {
+  position: absolute;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+#prompt { top: calc(50% + 1.2rem); }
+#feedback { bottom: 3rem; }
+#controls { bottom: 1rem; font-size: 0.8rem; text-shadow: 0 1px 3px #110c0a; }
+
+dialog {
+  width: min(calc(100% - 2rem), 25rem);
+  max-height: calc(100% - 2rem);
+  padding: 1.25rem;
+  color: var(--off-white);
+  background: var(--espresso);
+  border: 1px solid #806858;
+  border-radius: 5px;
+}
+
+dialog::backdrop { background: #100b08b8; }
+dialog h2 { margin-bottom: 1.1rem; }
+dialog label:not(:first-child) { margin-top: 0.75rem; }
+#close-puzzle { margin-top: 1rem; }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
+
+.note {
+  background: var(--off-white);
+  color: var(--espresso);
+  font-family: Georgia, serif;
+  padding: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.keypad input { width: 100%; font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0.2em; }
+.keypad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; margin: 0.55rem 0; }
+.keypad button[type='submit'] { width: 100%; }
+
+#complete-screen { background: #211915d9; text-align: center; }
+.completion .dialog-actions { justify-content: center; }
+
+@media (max-width: 360px) {
+  .lobby-action .action-row { grid-template-columns: 1fr; }
+  .lobby h1 { margin-bottom: 1.25rem; }
+}

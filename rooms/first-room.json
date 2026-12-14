@@ -1,0 +1,53 @@
+[
+  {
+    "id": "first-room",
+    "size": { "width": 8, "depth": 6, "height": 3 },
+    "spawns": [
+      { "position": [1, 0, 1] },
+      { "position": [1, 0, 2] }
+    ],
+    "objects": [
+      {
+        "id": "safe-code-note",
+        "type": "document",
+        "location": { "position": [2, 0.01, 2], "rotation": [-90, 0, 0] },
+        "logic": {
+          "starting": true,
+          "content": "Safe code: 0427"
+        }
+      },
+      {
+        "id": "safe",
+        "type": "safe",
+        "location": { "position": [5, 0, 4], "rotation": [0, 180, 0] },
+        "logic": {
+          "id": "open-safe",
+          "starting": true,
+          "requiredClues": ["safe-code-note"],
+          "mechanism": { "type": "code-lock", "code": "0427" },
+          "reveals": "open-exit"
+        }
+      },
+      {
+        "id": "exit-key",
+        "type": "key",
+        "location": { "position": [5, 0.4, 4] },
+        "logic": {
+          "insideObjectId": "safe"
+        }
+      },
+      {
+        "id": "exit-door",
+        "type": "door",
+        "location": { "position": [8, 0, 3], "rotation": [0, -90, 0] },
+        "logic": {
+          "id": "open-exit",
+          "starting": false,
+          "requiredClues": ["exit-key"],
+          "mechanism": { "type": "key-lock" },
+          "completesRoom": true
+        }
+      }
+    ]
+  }
+]
