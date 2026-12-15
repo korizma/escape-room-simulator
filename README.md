@@ -18,6 +18,8 @@ Select **→** next to a recent session to return as a player from this browser.
 
 Put room JSON files in `rooms/` and restart the server to load them. Reference built-in objects with `template`, attach reusable lock presets, and place clues on named furniture anchors. Add object variations as JSON files in `catalog/`. See [the room format](docs/room-format.md), [the object catalog](http://localhost:3000/catalog/), and [the V1 design](docs/design.md).
 
+The playable Sherlock Holmes room is [The Silent Dispatch](docs/rooms/sherlock-holmes-plan.md), with an original storyline, visual puzzles, multiplayer solve state, local artwork, and downloaded object references.
+
 The server binds to `127.0.0.1` by default. To play from another device on the local network, run `HOST=0.0.0.0 npm start` and open the host machine's address on port 3000. Set `PORT`, `ESCAPE_ROOM_DATA_DIR`, or `ESCAPE_ROOM_ROOMS_DIR` to override those defaults.
 
 ## Repository layout

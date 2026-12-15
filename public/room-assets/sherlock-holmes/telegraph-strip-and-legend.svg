@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-labelledby="title desc">
+ <title id="title">Intercepted telegraph strip and place-code legend</title><desc id="desc">Three pulse groups read left to right: dot dash for bridge, dash dot dot for wharf, and dash dash for station. Each symbol is labeled and drawn distinctly.</desc>
+ <defs><pattern id="paper" width="13" height="13" patternUnits="userSpaceOnUse"><rect width="13" height="13" fill="#eee2c8"/><circle cx="4" cy="5" r=".5" fill="#957d58" opacity=".25"/></pattern></defs>
+ <rect width="1000" height="420" rx="24" fill="#29251f"/><rect x="22" y="22" width="956" height="376" rx="13" fill="url(#paper)" stroke="#a68854" stroke-width="5"/>
+ <g font-family="Georgia,serif" fill="#3f3a2e"><text x="500" y="67" text-anchor="middle" font-size="22" letter-spacing="4">INTERCEPTED • READ LEFT TO RIGHT</text><text x="220" y="114" text-anchor="middle" font-size="17">GROUP I</text><text x="500" y="114" text-anchor="middle" font-size="17">GROUP II</text><text x="780" y="114" text-anchor="middle" font-size="17">GROUP III</text></g>
+ <g fill="#315443"><circle cx="176" cy="163" r="12"/><rect x="207" y="154" width="80" height="18" rx="9"/><rect x="414" y="154" width="80" height="18" rx="9"/><circle cx="525" cy="163" r="12"/><circle cx="560" cy="163" r="12"/><rect x="694" y="154" width="80" height="18" rx="9"/><rect x="790" y="154" width="80" height="18" rx="9"/></g>
+ <g stroke="#b9a883" stroke-width="2" stroke-dasharray="5 8"><path d="M350 130v65M640 130v65"/></g>
+ <path d="M75 210h850" stroke="#9c8354" stroke-width="2"/><text x="500" y="248" text-anchor="middle" font-family="Georgia,serif" font-size="19" fill="#66583e">COURIER PLACE CODES</text>
+ <g font-family="Georgia,serif" text-anchor="middle" fill="#3f3a2e" font-size="20"><text x="190" y="308">BRIDGE</text><text x="500" y="308">WHARF</text><text x="810" y="308">STATION</text></g>
+ <g fill="none" stroke="#42624d" stroke-width="4"><path d="M155 352v-22h70v22M147 354h86M165 342l25-20 25 20"/><path d="M500 320v43m-21-26 21 13 21-13m-27-17 6-8 6 8m-35 48q35 15 70 0"/><path d="M780 351v-25h60v25m-70 3h80m-59-31 9-10 10 10 10-10 10 10"/></g>
+ <g font-family="Georgia,serif" text-anchor="middle" fill="#746448" font-size="15"><text x="190" y="386">· —</text><text x="500" y="386">— · ·</text><text x="810" y="386">— —</text></g>
+</svg>

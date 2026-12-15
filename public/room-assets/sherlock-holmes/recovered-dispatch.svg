@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" role="img" aria-labelledby="title desc">
+ <title id="title">Recovered diplomatic dispatch</title><desc id="desc">A sealed ivory dispatch letter bearing a red wax seal with a small bridge-and-moon emblem. The document is recorded as recovered.</desc>
+ <defs><pattern id="paper" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="#f1e7d0"/><circle cx="3" cy="7" r=".6" fill="#9d8965" opacity=".24"/></pattern><linearGradient id="wax" x2="0" y2="1"><stop stop-color="#a53f30"/><stop offset="1" stop-color="#6f241e"/></linearGradient></defs>
+ <rect width="900" height="560" rx="28" fill="#29251f"/><rect x="100" y="48" width="700" height="464" rx="8" fill="url(#paper)" stroke="#987a4f" stroke-width="5"/>
+ <text x="450" y="112" text-anchor="middle" font-family="Georgia,serif" font-size="20" letter-spacing="5" fill="#4b463a">FOREIGN OFFICE • PRIVATE</text>
+ <path d="M192 160h516M192 198h516M192 236h516M192 274h310" stroke="#c3b59a" stroke-width="3"/>
+ <text x="450" y="332" text-anchor="middle" font-family="Georgia,serif" font-size="24" letter-spacing="3" fill="#4b463a">DISPATCH RECOVERED</text>
+ <circle cx="450" cy="410" r="62" fill="url(#wax)" stroke="#681f1b" stroke-width="5"/><path d="M412 421v-26h76v26M405 424h90M419 414l31-25 31 25" fill="none" stroke="#e6c99a" stroke-width="5"/><path d="M469 400q18-22 36 0-18 22-36 0" fill="#e6c99a"/>
+</svg>

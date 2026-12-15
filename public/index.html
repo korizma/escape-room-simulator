@@ -20,9 +20,11 @@
           <div id="create-session-fields" class="session-entry-fields">
             <div>
               <label for="room">Room (required)</label>
-              <select id="room" name="room" required></select>
+              <select id="room" name="room" aria-describedby="room-brief" required></select>
+              <p id="room-brief" hidden></p>
               <p id="room-status" role="status" hidden></p>
             </div>
+            <label id="timer-field" for="timed" hidden><input id="timed" name="timed" type="checkbox" checked> Play with the timer</label>
             <button id="create" type="submit" disabled>Create session</button>
           </div>
 

@@ -10,7 +10,10 @@ const note = { id: "note", template: "loose-note", location: { position: [2, 1, 
 const safe = { id: "safe", template: "small-metal-safe", location: { position: [4, 0, 3] }, lock: { template: "numeric-keypad", code: "0427", clues: ["note"] } };
 
 test("all builtins have complete appearances and independent behavior categories", () => {
-  assert.equal(DEFAULT_OBJECT_TEMPLATES.length, 9);
+  assert.ok(DEFAULT_OBJECT_TEMPLATES.length >= 20);
+  for (const id of ["holmes-magnifier", "boot-evidence-tray", "holmes-evidence-drawer", "london-route-board", "route-tracing-sheet", "courier-telegraph", "courier-dispatch-box", "moon-tile", "anchor-tile", "crown-tile", "holmes-writing-desk", "holmes-bookshelf", "holmes-fireplace"]) {
+    assert.ok(DEFAULT_OBJECT_TEMPLATES.some((template) => template.id === id), `built-in template ${id}`);
+  }
   assert.equal(DEFAULT_CATALOG.locks.size, 3);
   for (const template of DEFAULT_OBJECT_TEMPLATES) {
     assert.equal(template.appearance.size.length, 3);

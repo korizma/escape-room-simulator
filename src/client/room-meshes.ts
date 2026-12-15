@@ -161,6 +161,36 @@ export function createObjectMesh(object: ObjectView, materials: Materials) {
     case "safe":
       buildContainer(group, object, materials, local, size, appearance.model === "safe");
       break;
+    case "dispatch-box":
+      buildDispatchBox(group, object, materials, local, size);
+      break;
+    case "drawer":
+      buildDrawer(group, object, local, size);
+      break;
+    case "evidence-tray":
+      buildEvidenceTray(group, local, size);
+      break;
+    case "route-board":
+      buildRouteBoard(group, local, size);
+      break;
+    case "telegraph":
+      buildTelegraph(group, local, size);
+      break;
+    case "magnifier":
+      buildMagnifier(group, local, size);
+      break;
+    case "tracing-sheet":
+      buildTracingSheet(group, local, size);
+      break;
+    case "writing-desk":
+      buildWritingDesk(group, local, size);
+      break;
+    case "bookshelf":
+      buildBookshelf(group, local, size);
+      break;
+    case "fireplace":
+      buildFireplace(group, local, size);
+      break;
     case "door":
       buildDoor(group, object, materials, local, size);
       break;
@@ -168,7 +198,7 @@ export function createObjectMesh(object: ObjectView, materials: Materials) {
       buildKey(group, local, size);
       break;
     case "tile":
-      buildTile(group, local, size);
+      buildTile(group, local, size, appearance.emblem);
       break;
     case "note":
     case "wall-notice":
@@ -183,6 +213,7 @@ export function createObjectMesh(object: ObjectView, materials: Materials) {
   group.userData.objectMaterials = local;
   group.userData.objectModel = appearance.model;
   group.userData.open = Boolean(object.open);
+  updateSherlockPuzzleState(group, object, materials);
   batchBoxes(group);
   return group;
 }
@@ -190,10 +221,16 @@ export function createObjectMesh(object: ObjectView, materials: Materials) {
 /** Update movable model parts while retaining unchanged geometry and materials. */
 export function updateObjectMesh(group: THREE.Group, object: ObjectView, materials: Materials) {
   const open = Boolean(object.open);
-  if (group.userData.open === open) return;
-  group.userData.open = open;
-  const hinge = group.getObjectByName("object-hinge");
-  if (hinge) hinge.rotation.y = open ? -THREE.MathUtils.degToRad(group.userData.objectModel === "door" ? 92 : 110) : 0;
+  if (group.userData.open !== open) {
+    group.userData.open = open;
+    const hinge = group.getObjectByName("object-hinge");
+    if (hinge) {
+      if (group.userData.objectModel === "dispatch-box") hinge.rotation.x = open ? -THREE.MathUtils.degToRad(105) : 0;
+      else hinge.rotation.y = open ? -THREE.MathUtils.degToRad(group.userData.objectModel === "door" ? 92 : 110) : 0;
+    }
+    const drawer = group.getObjectByName("drawer-slide");
+    if (drawer) drawer.position.z = open ? group.userData.drawerOpenDistance as number : 0;
+  }
   const socket = group.getObjectByName("socket-state");
   if (socket instanceof THREE.Group) {
     for (const child of [...socket.children]) {
@@ -202,6 +239,70 @@ export function updateObjectMesh(group: THREE.Group, object: ObjectView, materia
     }
     addSocket(socket, materials, group.userData.objectMaterials as ObjectMaterials, open);
     batchBoxes(socket);
+  }
+  updateSherlockPuzzleState(group, object, materials);
+}
+
+function clearDynamicGroup(parent: THREE.Group, name: string) {
+  let dynamic = parent.getObjectByName(name) as THREE.Group | undefined;
+  if (!dynamic) { dynamic = new THREE.Group(); dynamic.name = name; parent.add(dynamic); }
+  for (const child of [...dynamic.children]) {
+    child.traverse((node) => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
+    dynamic.remove(child);
+  }
+  return dynamic;
+}
+
+function updateSherlockPuzzleState(group: THREE.Group, object: ObjectView, shared: Materials) {
+  if (group.userData.objectModel === "dispatch-box") {
+    const state = clearDynamicGroup(group.getObjectByName("slot-state") as THREE.Group, "slot-filled-state");
+    const puzzle = object.puzzle;
+    if (puzzle?.type !== "ordered-sockets") return;
+    const local = group.userData.objectMaterials as ObjectMaterials;
+    const w = object.appearance?.size[0] ?? 0.75, d = object.appearance?.size[2] ?? 0.58;
+    puzzle.slots.forEach((itemId, index) => {
+      if (!itemId) return;
+      const item = puzzle.items.find(({ id }) => id === itemId);
+      const tile = new THREE.Group(); tile.position.set((index - 1) * w * 0.27, 0.015, 0); state.add(tile);
+      tile.rotation.x = -Math.PI / 2;
+      addBox(tile, local.body, [w * 0.16, 0.025, d * 0.18], [0, 0, 0]);
+      addBox(tile, local.panel, [w * 0.13, 0.003, d * 0.14], [0, 0.015, d * 0.006]);
+      const emblem = itemId.split("-")[0];
+      if (["moon", "anchor", "crown"].includes(emblem)) addEmblem(tile, local.detail, emblem as "moon" | "anchor" | "crown", Math.min(w * 0.13, d * 0.14) * 0.32, 0.018);
+    });
+    batchBoxes(state);
+  }
+  if (group.userData.objectModel === "route-board") {
+    const overlay = clearDynamicGroup(group, "overlay-state");
+    const puzzle = object.puzzle;
+    if (puzzle?.type !== "overlay-align" || !puzzle.installed) return;
+    const [w, h, d] = object.appearance?.size ?? [1.55, 1.15, 0.16];
+    const mapWidth = w * 0.87, mapHeight = h * 0.84;
+    const cellX = mapWidth * 0.8 / (puzzle.grid[0] - 1);
+    const cellY = mapHeight * (450 / 700) / (puzzle.grid[1] - 1);
+    overlay.position.set(-mapWidth * 0.4 + puzzle.pose.x * cellX,
+      h / 2 + mapHeight * (0.5 - 580 / 700) + puzzle.pose.y * cellY, d * 0.7);
+    overlay.scale.set(cellX, cellY, 1);
+    const paper = new THREE.Group(); paper.rotation.z = puzzle.pose.turn * Math.PI / 2; overlay.add(paper);
+    let paperMaterial = group.userData.overlayPaperMaterial as THREE.MeshStandardMaterial | undefined;
+    if (!paperMaterial) {
+      paperMaterial = new THREE.MeshStandardMaterial({ color: 0xded5bd, transparent: true, opacity: 0.73, side: THREE.DoubleSide, roughness: 0.95 });
+      group.userData.overlayPaperMaterial = paperMaterial;
+      (group.userData.ownedMaterials as THREE.Material[]).push(paperMaterial);
+    }
+    const shape = new THREE.Shape();
+    const width = puzzle.sheet[0] - 1, height = puzzle.sheet[1] - 1;
+    shape.moveTo(-0.45, -0.45); shape.lineTo(width + 0.45, -0.45);
+    shape.lineTo(width + 0.45, height + 0.45); shape.lineTo(-0.45, height + 0.45); shape.closePath();
+    for (const { hole: [x, y] } of puzzle.registrations) {
+      const hole = new THREE.Path(); hole.absarc(x, y, 0.18, 0, Math.PI * 2, true); shape.holes.push(hole);
+    }
+    for (const [x, y] of [[1, 1], [3, 1], [1, 2]]) {
+      const hole = new THREE.Path(); hole.moveTo(x - 0.37, y - 0.38); hole.lineTo(x - 0.37, y + 0.38);
+      hole.lineTo(x + 0.37, y + 0.38); hole.lineTo(x + 0.37, y - 0.38); hole.closePath(); shape.holes.push(hole);
+    }
+    const sheet = new THREE.Mesh(new THREE.ShapeGeometry(shape), paperMaterial);
+    sheet.name = "installed-tracing-sheet"; paper.add(sheet);
   }
 }
 
@@ -228,6 +329,153 @@ function buildContainer(group: THREE.Group, object: ObjectView, shared: Material
   }
   addBox(hinge, materials.detail, [width * 0.18, height * 0.028, thickness * 0.65], [width * 0.76, height * 0.5, thickness * 0.95]);
   addLock(hinge, object, shared, materials, [width * 0.36, height * 0.57, thickness * 0.9], Math.min(width / 0.8, height / 0.75));
+}
+
+function addClueSurface(parent: THREE.Group, size: [number, number], position: Vec3, horizontal = false) {
+  const surface = new THREE.Group();
+  surface.name = "clue-surface";
+  surface.userData.size = [size[0], size[1]];
+  surface.position.set(...position);
+  if (horizontal) surface.rotation.x = -Math.PI / 2;
+  parent.add(surface);
+}
+
+function buildDispatchBox(group: THREE.Group, object: ObjectView, shared: Materials, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  const baseH = h * 0.58;
+  const wall = Math.min(w, h, d) * 0.06;
+  addBox(group, materials.body, [w, wall, d], [0, wall / 2, 0]);
+  addBox(group, materials.body, [w, baseH, wall], [0, baseH / 2, -d / 2 + wall / 2]);
+  addBox(group, materials.body, [w, baseH, wall], [0, baseH / 2, d / 2 - wall / 2]);
+  for (const side of [-1, 1]) addBox(group, materials.body, [wall, baseH, d], [side * (w / 2 - wall / 2), baseH / 2, 0]);
+  const hinge = new THREE.Group(); hinge.name = "object-hinge";
+  hinge.position.set(-w / 2, baseH, -d / 2);
+  if (object.open) hinge.rotation.x = -THREE.MathUtils.degToRad(105);
+  group.add(hinge);
+  addBox(hinge, materials.panel, [w, h * 0.42, d], [w / 2, h * 0.21, d / 2]);
+  // Three square brass-rimmed recesses are mounted on the lid and stay visible while closed.
+  const socket = new THREE.Group(); socket.name = "slot-state"; socket.position.set(w / 2, h * 0.42 + 0.008, d / 2); hinge.add(socket);
+  for (let i = 0; i < 3; i += 1) {
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(w * 0.21, 0.012, d * 0.23), materials.detail);
+    plate.position.set((i - 1) * w * 0.27, 0, 0); socket.add(plate);
+    const inner = new THREE.Mesh(new THREE.BoxGeometry(w * 0.17, 0.014, d * 0.19), shared.safe);
+    inner.position.set((i - 1) * w * 0.27, 0.004, 0); socket.add(inner);
+  }
+  addBox(hinge, materials.detail, [w * 0.34, h * 0.08, d * 0.05], [w / 2, h * 0.22, d * 0.53]);
+  addBox(group, materials.detail, [w * 0.15, baseH * 0.18, wall * 0.4], [w * 0.29, baseH * 0.56, d / 2 + wall * 0.22]);
+  addBox(group, materials.body, [w * 0.06, baseH * 0.24, wall * 0.62], [w * 0.29, baseH * 0.56, d / 2 + wall * 0.5]);
+  addLock(hinge, object, shared, materials, [w * 0.82, h * 0.2, d * 0.55], w / 0.75);
+  addClueSurface(group, [w * 0.8, h * 0.28], [0, baseH * 0.55, d * 0.515]);
+}
+
+function buildDrawer(group: THREE.Group, object: ObjectView, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  const wall = Math.min(w, h, d) * 0.08;
+  addBox(group, materials.body, [w, h * 0.12, d], [0, h * 0.06, 0]);
+  addBox(group, materials.body, [w, h * 0.08, d], [0, h * 0.96, 0]);
+  addBox(group, materials.body, [w, h, wall], [0, h / 2, -d / 2 + wall / 2]);
+  for (const side of [-1, 1]) addBox(group, materials.body, [wall, h, d], [side * (w / 2 - wall / 2), h / 2, 0]);
+  const moving = new THREE.Group(); moving.name = "drawer-slide"; moving.position.z = object.open ? d * 0.55 : 0; group.add(moving);
+  group.userData.drawerOpenDistance = d * 0.55;
+  addBox(moving, materials.body, [w * 0.88, wall, d * 0.9], [0, h * 0.14, d * 0.13]);
+  for (const side of [-1, 1]) addBox(moving, materials.panel, [wall, h * 0.35, d * 0.9], [side * w * 0.43, h * 0.315, d * 0.13]);
+  addBox(moving, materials.panel, [w * 0.94, h * 0.48, wall], [0, h * 0.38, d * 0.58]);
+  addBox(moving, materials.detail, [w * 0.22, h * 0.07, d * 0.04], [0, h * 0.38, d * 0.62]);
+  addClueSurface(group, [w * 0.88, d * 0.82], [0, h, 0], true);
+  group.userData.drawerOpen = Boolean(object.open);
+}
+
+function buildEvidenceTray(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  addBox(group, materials.body, [w, h * 0.28, d], [0, h * 0.14, 0]);
+  addBox(group, materials.panel, [w * 0.86, h * 0.05, d * 0.78], [0, h * 0.31, 0]);
+  for (const x of [-1, 1]) addBox(group, materials.detail, [h * 0.38, h * 0.45, d], [x * (w / 2 - h * 0.19), h * 0.44, 0]);
+  addClueSurface(group, [w * 0.82, d * 0.74], [0, h * 0.34, 0], true);
+}
+
+function buildRouteBoard(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  addBox(group, materials.body, [w, h, d], [0, h / 2, 0]);
+  addBox(group, materials.panel, [w * 0.9, h * 0.87, d * 0.16], [0, h / 2, d * 0.57]);
+  addClueSurface(group, [w * 0.87, h * 0.84], [0, h / 2, d * 0.66]);
+  addBox(group, materials.body, [w * 0.7, h * 0.045, d * 0.34], [0, h * 0.08, d * 0.62]);
+}
+
+function buildTelegraph(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  addBox(group, materials.body, [w, h * 0.45, d], [0, h * 0.22, 0]);
+  addBox(group, materials.panel, [w * 0.78, h * 0.12, d * 0.48], [0, h * 0.48, -d * 0.12]);
+  const pivot = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.09, h * 0.09, h * 0.42, 14), materials.detail);
+  pivot.rotation.z = Math.PI / 2; pivot.position.set(-w * 0.2, h * 0.54, d * 0.02); group.add(pivot);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(w * 0.48, h * 0.055, h * 0.055), materials.detail);
+  lever.position.set(w * 0.08, h * 0.68, d * 0.02); lever.rotation.z = -0.23; group.add(lever);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(h * 0.09, 12, 10), materials.body); knob.position.set(w * 0.29, h * 0.79, d * 0.02); group.add(knob);
+  for (let i = 0; i < 3; i += 1) addBox(group, materials.detail, [w * 0.12, h * 0.035, d * 0.13], [(i - 1) * w * 0.17, h * 0.43, d * 0.38]);
+  addClueSurface(group, [w * 0.76, d * 0.32], [0, h * 0.49, d * 0.36], true);
+  addBox(group, materials.body, [w * 0.66, h * 0.06, d * 0.3], [0, h * 0.1, d * 0.43]);
+}
+
+function buildMagnifier(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  const lens = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w, d) * 0.34, h * 0.17, 10, 28), materials.detail);
+  lens.position.set(0, h * 0.18, 0); group.add(lens);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(Math.min(w, d) * 0.29, 24), new THREE.MeshStandardMaterial({ color: 0xb6c5c0, transparent: true, opacity: 0.44, roughness: 0.15, metalness: 0.08 }));
+  glass.position.set(0, h * 0.18, 0); group.add(glass);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.12, h * 0.12, Math.min(w, d) * 0.52, 10), materials.body);
+  handle.position.set(w * 0.24, -h * 0.02, d * 0.24); handle.rotation.z = -0.72; group.add(handle);
+}
+
+function buildTracingSheet(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  addBox(group, materials.panel, [w, h, d], [0, 0, 0]);
+  for (const [x, y] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42]]) {
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(Math.min(w, h) * 0.045, 16), new THREE.MeshBasicMaterial({ color: 0x463a2c }));
+    hole.position.set(x * w, y * h, d * 0.56); group.add(hole);
+  }
+  addClueSurface(group, [w, h], [0, 0, d * 0.56]);
+}
+
+function buildWritingDesk(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  addBox(group, materials.body, [w, h * 0.12, d], [0, h - h * 0.06, 0]);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) addBox(group, materials.body, [w * 0.055, h * 0.82, d * 0.06], [x * w * 0.43, h * 0.41, z * d * 0.42]);
+  for (const x of [-1, 1]) addBox(group, materials.panel, [w * 0.32, h * 0.47, d * 0.055], [x * w * 0.31, h * 0.57, -d * 0.24]);
+  for (let i = 0; i < 3; i += 1) addBox(group, materials.detail, [w * 0.16, h * 0.025, d * 0.008], [0, h * (0.66 - i * 0.1), -d * 0.47]);
+}
+
+function buildBookshelf(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  addBox(group, materials.body, [w, h, d], [0, h / 2, 0]);
+  for (let i = 1; i <= 4; i += 1) addBox(group, materials.panel, [w * 0.94, h * 0.035, d * 0.9], [0, i * h / 5, d * 0.03]);
+  for (let shelf = 0; shelf < 5; shelf += 1) for (let i = 0; i < 5; i += 1) {
+    const bw = w * (0.11 + (i % 2) * 0.025), bh = h * (0.12 + ((i + shelf) % 3) * 0.015);
+    addBox(group, i % 2 ? materials.detail : materials.body, [bw, bh, d * 0.58], [-w * 0.38 + i * w * 0.18, shelf * h / 5 + bh / 2, d * 0.14]);
+  }
+}
+
+function buildFireplace(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
+  addBox(group, materials.body, [w, h, d], [0, h / 2, 0]);
+  addBox(group, materials.panel, [w * 0.58, h * 0.51, d * 0.16], [0, h * 0.39, d * 0.54]);
+  addBox(group, materials.body, [w * 0.46, h * 0.36, d * 0.12], [0, h * 0.35, d * 0.64]);
+  addBox(group, materials.detail, [w * 1.08, h * 0.08, d * 1.12], [0, h * 0.75, 0]);
+  addBox(group, materials.detail, [w * 1.1, h * 0.07, d * 1.1], [0, h * 0.04, 0]);
+}
+
+function addEmblem(group: THREE.Group, material: THREE.Material, emblem: "moon" | "anchor" | "crown", radius: number, z: number) {
+  const shape = new THREE.Shape();
+  if (emblem === "moon") {
+    shape.absarc(0, 0, radius, -Math.PI / 2, Math.PI / 2, false);
+    shape.absarc(radius * 0.43, 0, radius * 0.78, Math.PI / 2, -Math.PI / 2, true);
+  } else if (emblem === "anchor") {
+    shape.moveTo(-radius * 0.76, radius * 0.54); shape.lineTo(radius * 0.76, radius * 0.54);
+    shape.moveTo(0, radius * 0.72); shape.lineTo(0, -radius * 0.72);
+    shape.moveTo(-radius * 0.62, -radius * 0.08); shape.absarc(0, -radius * 0.02, radius * 0.72, Math.PI * 1.1, Math.PI * 1.9, false);
+  } else {
+    shape.moveTo(-radius * 0.78, -radius * 0.58); shape.lineTo(radius * 0.78, -radius * 0.58);
+    shape.lineTo(radius * 0.78, radius * 0.5); shape.lineTo(radius * 0.25, radius * 0.1); shape.lineTo(0, radius * 0.58);
+    shape.lineTo(-radius * 0.25, radius * 0.1); shape.lineTo(-radius * 0.78, radius * 0.5); shape.closePath();
+  }
+  if (emblem === "anchor") {
+    const groupEmblem = new THREE.Group(); groupEmblem.name = "emblem-anchor";
+    const rod = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.13, radius * 1.5, radius * 0.1), material); rod.position.z = z; groupEmblem.add(rod);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.5, radius * 0.13, radius * 0.1), material); bar.position.set(0, radius * 0.45, z); groupEmblem.add(bar);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.22, radius * 0.07, 7, 14), material); ring.position.set(0, radius * 0.87, z); groupEmblem.add(ring);
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.57, radius * 0.08, 7, 18, Math.PI), material); arc.rotation.z = Math.PI; arc.position.set(0, -radius * 0.05, z); groupEmblem.add(arc);
+    group.add(groupEmblem); return;
+  }
+  const emblemGroup = new THREE.Group(); emblemGroup.name = `emblem-${emblem}`;
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), material); mesh.position.z = z; emblemGroup.add(mesh); group.add(emblemGroup);
 }
 
 function buildDoor(group: THREE.Group, object: ObjectView, shared: Materials, materials: ObjectMaterials, size: Vec3) {
@@ -316,11 +564,14 @@ function buildKey(group: THREE.Group, materials: ObjectMaterials, size: Vec3) {
   }
 }
 
-function buildTile(group: THREE.Group, materials: ObjectMaterials, [width, height, depth]: Vec3) {
+function buildTile(group: THREE.Group, materials: ObjectMaterials, [width, height, depth]: Vec3, emblem?: ObjectAppearance["emblem"]) {
   addBox(group, materials.body, [width, height, depth], [0, 0, 0]);
   addBox(group, materials.panel, [width * 0.78, height * 0.74, depth * 0.04], [0, 0, depth * 0.52]);
-  const stamp = addBox(group, materials.detail, [width * 0.29, height * 0.34, depth * 0.04], [0, 0, depth * 0.55]);
-  stamp.rotation.z = Math.PI / 4;
+  if (emblem) addEmblem(group, materials.detail, emblem, Math.min(width, height) * 0.31, depth * 0.57);
+  else {
+    const stamp = addBox(group, materials.detail, [width * 0.29, height * 0.34, depth * 0.04], [0, 0, depth * 0.55]);
+    stamp.rotation.z = Math.PI / 4;
+  }
 }
 
 function buildNote(group: THREE.Group, materials: ObjectMaterials, size: Vec3, ink: string, cache: TextTextureCache, text?: string, framed = false) {

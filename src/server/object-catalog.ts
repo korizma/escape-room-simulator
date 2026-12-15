@@ -16,9 +16,9 @@ export const DEFAULT_CATALOG: ObjectCatalog = {
 };
 
 type Fields = Record<string, unknown>;
-const models: ObjectModel[] = ["prop", "note", "wall-notice", "marking", "key", "tile", "cabinet", "safe", "door"];
+const models: ObjectModel[] = ["prop", "note", "wall-notice", "marking", "key", "tile", "cabinet", "safe", "door", "magnifier", "evidence-tray", "drawer", "route-board", "tracing-sheet", "telegraph", "dispatch-box", "writing-desk", "bookshelf", "fireplace"];
 const compatibleModels: Record<ObjectType, ObjectModel[]> = {
-  prop: ["prop", "cabinet"], document: ["note", "wall-notice"], "surface-marking": ["marking"],
+  prop: ["prop", "cabinet", "magnifier", "evidence-tray", "drawer", "route-board", "telegraph", "dispatch-box", "writing-desk", "bookshelf", "fireplace"], document: ["note", "wall-notice", "tracing-sheet"], "surface-marking": ["marking"],
   safe: ["safe"], key: ["key"], door: ["door"], "puzzle-piece": ["tile"],
 };
 
@@ -52,7 +52,10 @@ export function readAppearance(raw: unknown, base: ObjectAppearance | undefined,
     if (typeof value !== "string" || !/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`${label}.colors.${key} must be a six-digit hex color`);
     colors[key] = value;
   }
-  return { model, size: [...size], colors };
+  const emblem = data.emblem ?? base?.emblem;
+  if (emblem !== undefined && !["moon", "anchor", "crown"].includes(emblem as string)) throw new Error(`${label}.emblem must be moon, anchor, or crown`);
+  if (emblem !== undefined && model !== "tile") throw new Error(`${label}.emblem is only supported for tile models`);
+  return { model, size: [...size], colors, ...(emblem === undefined ? {} : { emblem: emblem as "moon" | "anchor" | "crown" }) };
 }
 
 function readAnchors(raw: unknown, base: ObjectTemplate | undefined, size: Vec3, label: string): Record<string, ObjectAnchor> {

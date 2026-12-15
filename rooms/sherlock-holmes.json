@@ -1,0 +1,681 @@
+[
+  {
+    "id": "sherlock-holmes-silent-dispatch",
+    "title": "The Silent Dispatch",
+    "brief": "Holmes followed the thief. Recover the dispatch. Bring it to Watson before midnight. — W.",
+    "durationSeconds": 2400,
+    "completionMessage": "Dispatch secured. Watson awaits.",
+    "size": {
+      "width": 8,
+      "depth": 6,
+      "height": 3
+    },
+    "spawns": [
+      {
+        "position": [
+          3.15,
+          0,
+          0.75
+        ]
+      },
+      {
+        "position": [
+          3.7,
+          0,
+          0.75
+        ]
+      },
+      {
+        "position": [
+          4.25,
+          0,
+          0.75
+        ]
+      },
+      {
+        "position": [
+          4.8,
+          0,
+          0.75
+        ]
+      }
+    ],
+    "objects": [
+      {
+        "id": "map-table",
+        "template": "plain-prop",
+        "appearance": {
+          "size": [
+            1.8,
+            0.85,
+            0.7
+          ]
+        },
+        "location": {
+          "position": [
+            3.4,
+            0,
+            5.45
+          ]
+        }
+      },
+      {
+        "id": "telegraph-table",
+        "template": "holmes-writing-desk",
+        "appearance": {
+          "size": [
+            1.6,
+            0.78,
+            0.8
+          ]
+        },
+        "location": {
+          "position": [
+            6.75,
+            0,
+            2.6
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        }
+      },
+      {
+        "id": "dispatch-stand",
+        "template": "plain-prop",
+        "appearance": {
+          "size": [
+            1.1,
+            0.78,
+            0.85
+          ]
+        },
+        "location": {
+          "position": [
+            6.25,
+            0,
+            4.9
+          ]
+        }
+      },
+      {
+        "id": "writing-desk",
+        "template": "holmes-writing-desk",
+        "location": {
+          "position": [
+            0.65,
+            0,
+            3
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        }
+      },
+      {
+        "id": "bookcase",
+        "template": "holmes-bookshelf",
+        "location": {
+          "position": [
+            0.22,
+            0,
+            4.85
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        }
+      },
+      {
+        "id": "cold-fireplace",
+        "template": "holmes-fireplace",
+        "location": {
+          "position": [
+            0.9,
+            0,
+            0.35
+          ]
+        }
+      },
+      {
+        "id": "opening-note",
+        "template": "loose-note",
+        "location": {
+          "position": [
+            0.65,
+            0.825,
+            2.23
+          ],
+          "rotation": [
+            -90,
+            0,
+            90
+          ]
+        },
+        "logic": {
+          "starting": true,
+          "content": "Holmes followed the thief. Recover the dispatch. Bring it to Watson before midnight. — W."
+        },
+        "appearance": {
+          "size": [
+            0.32,
+            0.24,
+            0.004
+          ]
+        }
+      },
+      {
+        "id": "magnifier",
+        "template": "holmes-magnifier",
+        "location": {
+          "position": [
+            0.94,
+            0.87,
+            2.28
+          ],
+          "rotation": [
+            -90,
+            0,
+            0
+          ]
+        },
+        "tool": "magnifier",
+        "label": "Magnifying glass"
+      },
+      {
+        "id": "boot-evidence",
+        "template": "holmes-evidence-drawer",
+        "location": {
+          "position": [
+            0.65,
+            0.82,
+            3.12
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        },
+        "label": "Compare the wear.",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/boot-evidence.svg",
+          "label": "Muddy boot impression"
+        },
+        "detail": {
+          "src": "/room-assets/sherlock-holmes/boot-evidence-detail.svg",
+          "label": "Enlarged boot wear"
+        },
+        "logic": {
+          "id": "match-boot-evidence",
+          "starting": true,
+          "requiredClues": [],
+          "mechanism": {
+            "type": "visual-match",
+            "choices": [
+              "moon-card",
+              "crown-card",
+              "anchor-card"
+            ],
+            "answer": "moon-card",
+            "requiresDetail": "boot-evidence"
+          },
+          "records": [
+            "moon-card"
+          ]
+        },
+        "appearance": {
+          "size": [
+            0.9,
+            0.42,
+            0.65
+          ]
+        }
+      },
+      {
+        "id": "moon-card",
+        "template": "loose-note",
+        "canBePickedUp": false,
+        "location": {
+          "position": [
+            0.025,
+            1.66,
+            2.3
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        },
+        "label": "Moon comparison",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/moon-sole-card.svg",
+          "label": "Moon sole comparison"
+        },
+        "appearance": {
+          "size": [
+            0.32,
+            0.4,
+            0.004
+          ]
+        }
+      },
+      {
+        "id": "crown-card",
+        "template": "loose-note",
+        "canBePickedUp": false,
+        "location": {
+          "position": [
+            0.025,
+            1.66,
+            2.9
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        },
+        "label": "Crown comparison",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/crown-sole-card.svg",
+          "label": "Crown sole comparison"
+        },
+        "appearance": {
+          "size": [
+            0.32,
+            0.4,
+            0.004
+          ]
+        }
+      },
+      {
+        "id": "anchor-card",
+        "template": "loose-note",
+        "canBePickedUp": false,
+        "location": {
+          "position": [
+            0.025,
+            1.66,
+            3.5
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        },
+        "label": "Anchor comparison",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/anchor-sole-card.svg",
+          "label": "Anchor sole comparison"
+        },
+        "appearance": {
+          "size": [
+            0.32,
+            0.4,
+            0.004
+          ]
+        }
+      },
+      {
+        "id": "moon-tile",
+        "template": "moon-tile",
+        "location": {
+          "on": "boot-evidence",
+          "anchor": "reward",
+          "offset": [
+            -0.2,
+            0,
+            0.002
+          ]
+        },
+        "insideObjectId": "boot-evidence",
+        "label": "Moon tile"
+      },
+      {
+        "id": "route-tracing-sheet",
+        "template": "route-tracing-sheet",
+        "location": {
+          "on": "boot-evidence",
+          "anchor": "reward",
+          "offset": [
+            0.16,
+            0,
+            0.008
+          ]
+        },
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/route-tracing-sheet.svg",
+          "label": "Courier tracing sheet"
+        },
+        "insideObjectId": "boot-evidence",
+        "appearance": {
+          "size": [
+            0.3,
+            0.3,
+            0.006
+          ]
+        }
+      },
+      {
+        "id": "route-board",
+        "template": "london-route-board",
+        "location": {
+          "position": [
+            3.4,
+            0.85,
+            5.73
+          ],
+          "rotation": [
+            0,
+            180,
+            0
+          ]
+        },
+        "label": "Match all three pins.",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/london-route-map.svg",
+          "label": "Nine by seven London route map"
+        },
+        "logic": {
+          "id": "align-route-map",
+          "starting": true,
+          "requiredClues": [],
+          "mechanism": {
+            "type": "overlay-align",
+            "itemId": "route-tracing-sheet",
+            "grid": [
+              9,
+              7
+            ],
+            "sheet": [
+              4,
+              4
+            ],
+            "initial": {
+              "x": 0,
+              "y": 0,
+              "turn": 0
+            },
+            "registrations": [
+              {
+                "hole": [
+                  0,
+                  0
+                ],
+                "stud": [
+                  4,
+                  1
+                ]
+              },
+              {
+                "hole": [
+                  2,
+                  0
+                ],
+                "stud": [
+                  4,
+                  3
+                ]
+              },
+              {
+                "hole": [
+                  0,
+                  3
+                ],
+                "stud": [
+                  1,
+                  1
+                ]
+              }
+            ]
+          },
+          "records": [
+            "map-discovery"
+          ]
+        }
+      },
+      {
+        "id": "map-discovery",
+        "template": "wall-notice",
+        "location": {
+          "position": [
+            3.2,
+            1.25,
+            5.87
+          ],
+          "rotation": [
+            0,
+            180,
+            0
+          ]
+        },
+        "label": "Route revealed",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/map-discovery.svg",
+          "label": "Bridge is moon, wharf is anchor, station is crown"
+        },
+        "logic": {
+          "starting": false,
+          "content": "Bridge → moon • Wharf → anchor • Station → crown"
+        }
+      },
+      {
+        "id": "crown-tile",
+        "template": "crown-tile",
+        "location": {
+          "on": "route-board",
+          "anchor": "reward"
+        },
+        "insideObjectId": "route-board",
+        "label": "Crown tile"
+      },
+      {
+        "id": "telegraph",
+        "template": "courier-telegraph",
+        "location": {
+          "position": [
+            6.75,
+            0.78,
+            2.6
+          ],
+          "rotation": [
+            0,
+            -90,
+            0
+          ]
+        },
+        "label": "Return the route.",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/telegraph-strip-and-legend.svg",
+          "label": "Telegraph strip and courier place-code legend"
+        },
+        "logic": {
+          "id": "decode-signal",
+          "starting": true,
+          "requiredClues": [],
+          "mechanism": {
+            "type": "symbol-sequence",
+            "symbols": [
+              {
+                "id": "bridge",
+                "label": "Bridge",
+                "pulses": ".-"
+              },
+              {
+                "id": "wharf",
+                "label": "Wharf",
+                "pulses": "-.."
+              },
+              {
+                "id": "station",
+                "label": "Station",
+                "pulses": "--"
+              }
+            ],
+            "signal": [
+              ".-",
+              "-..",
+              "--"
+            ],
+            "answer": [
+              "bridge",
+              "wharf",
+              "station"
+            ]
+          },
+          "records": [
+            "telegraph-discovery"
+          ]
+        }
+      },
+      {
+        "id": "telegraph-discovery",
+        "template": "wall-notice",
+        "location": {
+          "position": [
+            6.0,
+            1.4,
+            1.8
+          ],
+          "rotation": [
+            0,
+            90,
+            0
+          ]
+        },
+        "label": "Courier order",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/telegraph-strip-and-legend.svg",
+          "label": "Courier order: bridge, wharf, station"
+        },
+        "logic": {
+          "starting": false,
+          "content": "Bridge → wharf → station"
+        }
+      },
+      {
+        "id": "anchor-tile",
+        "template": "anchor-tile",
+        "location": {
+          "on": "telegraph",
+          "anchor": "reward"
+        },
+        "insideObjectId": "telegraph",
+        "label": "Anchor tile"
+      },
+      {
+        "id": "dispatch-box",
+        "template": "courier-dispatch-box",
+        "location": {
+          "position": [
+            6.25,
+            0.78,
+            4.9
+          ],
+          "rotation": [
+            0,
+            180,
+            0
+          ]
+        },
+        "label": "Follow the courier's route.",
+        "logic": {
+          "id": "open-dispatch",
+          "starting": true,
+          "requiredClues": [
+            "moon-card",
+            "map-discovery",
+            "telegraph-discovery"
+          ],
+          "requiresSolved": [
+            "match-boot-evidence",
+            "align-route-map",
+            "decode-signal"
+          ],
+          "mechanism": {
+            "type": "ordered-sockets",
+            "items": [
+              "moon-tile",
+              "anchor-tile",
+              "crown-tile"
+            ],
+            "answer": [
+              "moon-tile",
+              "anchor-tile",
+              "crown-tile"
+            ]
+          },
+          "records": [
+            "recovered-dispatch"
+          ],
+          "reveals": "open-study-exit"
+        }
+      },
+      {
+        "id": "recovered-dispatch",
+        "template": "wall-notice",
+        "location": {
+          "position": [
+            5.9,
+            1.1,
+            4.3
+          ],
+          "rotation": [
+            0,
+            180,
+            0
+          ]
+        },
+        "label": "Recovered dispatch",
+        "visual": {
+          "src": "/room-assets/sherlock-holmes/recovered-dispatch.svg",
+          "label": "Recovered diplomatic dispatch"
+        },
+        "logic": {
+          "starting": false,
+          "content": "Dispatch recovered."
+        }
+      },
+      {
+        "id": "study-exit-key",
+        "template": "brass-key",
+        "location": {
+          "on": "dispatch-box",
+          "anchor": "interior"
+        },
+        "insideObjectId": "dispatch-box"
+      },
+      {
+        "id": "study-exit-door",
+        "template": "wooden-door",
+        "location": {
+          "position": [
+            4,
+            0,
+            0.04
+          ]
+        },
+        "logic": {
+          "id": "open-study-exit",
+          "starting": false,
+          "requiredClues": [
+            "study-exit-key"
+          ],
+          "mechanism": {
+            "type": "key-lock"
+          },
+          "completesRoom": true
+        }
+      }
+    ]
+  }
+]

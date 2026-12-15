@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { DEFAULT_OBJECT_TEMPLATES } from "../src/shared/object-catalog.js";
 import type { ObjectView } from "../src/shared/protocol.js";
-import { createMaterials, createObjectMesh } from "../src/client/room-meshes.js";
+import { createMaterials, createObjectMesh, updateObjectMesh } from "../src/client/room-meshes.js";
 import { RoomScene } from "../src/client/room-scene.js";
 
 function object(templateId: string): ObjectView {
@@ -33,6 +33,33 @@ test("template dimensions resize every model axis, including furniture details",
       assert.ok(Math.abs(resizedSize[axis] - normalSize[axis] * 2) < 1e-6, `${id} ${axis} should double`);
     }
   }
+});
+
+test("Sherlock collection builds visible emblems, clue surfaces, and movable parts", () => {
+  const shared = createMaterials();
+  for (const id of ["moon-tile", "anchor-tile", "crown-tile"]) {
+    const mesh = createObjectMesh(object(id), shared);
+    assert.ok(mesh.getObjectByName(`emblem-${id.split("-")[0]}`), `${id} has its visible emblem`);
+  }
+  for (const id of ["boot-evidence-tray", "london-route-board", "courier-telegraph", "courier-dispatch-box", "route-tracing-sheet"]) {
+    const mesh = createObjectMesh(object(id), shared);
+    const surface = mesh.getObjectByName("clue-surface");
+    assert.ok(surface, `${id} exposes a clue surface`);
+    assert.ok(surface!.userData.size[0] > 0 && surface!.userData.size[1] > 0);
+  }
+  const drawer = createObjectMesh(object("holmes-evidence-drawer"), shared);
+  const slide = drawer.getObjectByName("drawer-slide")!;
+  const before = slide.position.z;
+  updateObjectMesh(drawer, { ...object("holmes-evidence-drawer"), open: true }, shared);
+  assert.ok(slide.position.z > before);
+  const box = createObjectMesh(object("courier-dispatch-box"), shared);
+  const lid = box.getObjectByName("object-hinge")!;
+  updateObjectMesh(box, { ...object("courier-dispatch-box"), open: true }, shared);
+  assert.notEqual(lid.rotation.x, 0);
+  const filledBox = createObjectMesh({ ...object("courier-dispatch-box"), puzzle: { type: "ordered-sockets", items: ["moon-tile", "anchor-tile", "crown-tile"].map((id) => ({ id, label: id })), slots: ["moon-tile", null, "crown-tile"] } }, shared);
+  assert.equal(filledBox.getObjectByName("slot-filled-state")!.children.length, 2);
+  const board = createObjectMesh({ ...object("london-route-board"), puzzle: { type: "overlay-align", itemId: "route-tracing-sheet", grid: [9, 7], sheet: [4, 4], pose: { x: 4, y: 1, turn: 1 }, installed: true, registrations: [] } }, shared);
+  assert.ok(board.getObjectByName("installed-tracing-sheet"));
 });
 
 test("highlighting a custom object preserves its colors and leaves other objects unchanged", () => {

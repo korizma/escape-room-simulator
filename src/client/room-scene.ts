@@ -4,6 +4,7 @@ import type { ObjectView, PlayerView, RoomInfo, Vec3 } from "../shared/protocol.
 import { InteractionTargeting } from "./interaction-targeting.js";
 import { createMaterials, createObjectMesh, createRoomShell, disposeMaterialTextures, makeNameLabel, releaseObjectTexture, updateObjectMesh } from "./room-meshes.js";
 import { getObjectSize, isSolidObject } from "../shared/object-catalog.js";
+import { attachVisualClue } from "./visual-clues.js";
 
 interface SceneHandlers {
   move: (position: Vec3, yaw: number) => void;
@@ -44,7 +45,7 @@ const MOVE_INTERVAL = 65;
 const movementKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]);
 
 function visualSignature(view: ObjectView) {
-  return JSON.stringify([view.type, view.template, view.appearance, view.text,
+  return JSON.stringify([view.type, view.template, view.appearance, view.text, view.visual,
     view.lock && [view.lock.type, view.lock.mount, view.lock.digits]]);
 }
 
@@ -139,6 +140,7 @@ export class RoomScene {
       } else {
         this.removeObject(view.id);
         const mesh = createObjectMesh(view, this.materials);
+        attachVisualClue(mesh, view, () => this.requestRender());
         this.scene.add(mesh);
         mesh.updateMatrixWorld(true);
         this.pickable.set(mesh, view);
@@ -159,6 +161,7 @@ export class RoomScene {
     if (!item || signature === undefined) return;
 
     const mesh = createObjectMesh(item, this.materials);
+    attachVisualClue(mesh, item, () => this.requestRender());
     mesh.position.set(0, 0, 0);
     this.poseHeldItem(mesh, item.type);
     const bounds = new THREE.Box3().setFromObject(mesh, true);
@@ -335,6 +338,7 @@ export class RoomScene {
   }
 
   private disposeMesh(mesh: THREE.Group) {
+    mesh.userData.disposed = true;
     const shared = new Set<THREE.Material>(Object.values(this.materials));
     const owned = new Set<THREE.Material>(mesh.userData.ownedMaterials ?? []);
     const geometries = new Set<THREE.BufferGeometry>();

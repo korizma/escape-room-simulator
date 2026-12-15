@@ -104,10 +104,11 @@ test("legacy room JSON remains playable without template fields", () => {
   assert.equal(progress.complete, true);
 });
 
-test("both shipped catalog rooms retain their complete solve paths", () => {
+test("both original catalog rooms retain their complete solve paths", () => {
   const rooms = loadRooms(resolve("rooms"));
-  assert.equal(rooms.size, 2);
-  for (const room of rooms.values()) {
+  for (const id of ["first-room", "midnight-archive"]) {
+    const room = rooms.get(id);
+    assert.ok(room, `${id} should load`);
     let progress = startProgress(room);
     // Reach each available lock with the correct authored answer, preserving dependencies.
     for (let pass = 0; pass < room.objects.length && !progress.complete; pass++) {

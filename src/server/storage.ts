@@ -2,8 +2,9 @@ import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { OBJECT_TYPES } from "../shared/protocol.js";
 import { readAppearance } from "./object-catalog.js";
-import { startProgress } from "./puzzles.js";
-import type { Progress } from "./puzzles.js";
+import { installedItems, startProgress } from "./puzzles.js";
+import type { Progress, PuzzleProgress } from "./puzzles.js";
+import { overlayAligned, overlayFits, readLock, readOverlayPose, readRoomMetadata, readRoomObjectClues, validateReferences } from "./rooms.js";
 import type { RoomDefinition } from "./rooms.js";
 
 export interface SavedSession {
@@ -41,7 +42,7 @@ function record(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function strings(value: unknown, label: string): void {
+function strings(value: unknown, label: string): asserts value is string[] {
   if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) throw new Error(`Malformed saved ${label}: expected strings`);
 }
 
@@ -62,6 +63,7 @@ function decodeRoom(value: unknown): RoomDefinition {
   const data = versioned(value, "room");
   const { __version: _version, ...room } = data;
   if (typeof room.id !== "string" || !room.size || typeof room.size !== "object") throw new Error("Malformed saved room: missing identity or size");
+  readRoomMetadata(room);
   const size = record(room.size, "room size");
   for (const dimension of ["width", "depth", "height"]) {
     if (typeof size[dimension] !== "number" || !Number.isFinite(size[dimension]) || size[dimension] <= 0) throw new Error(`Malformed saved room: invalid size.${dimension}`);
@@ -75,6 +77,7 @@ function decodeRoom(value: unknown): RoomDefinition {
     const object = record(item, `room objects[${index}]`);
     const type = OBJECT_TYPES.find((type) => type === object.type);
     if (typeof object.id !== "string" || !type) throw new Error(`Malformed saved room: invalid object ${index}`);
+    readRoomObjectClues(object, `saved room objects[${index}]`);
     vector(object.position, `room objects[${index}].position`);
     vector(object.rotation, `room objects[${index}].rotation`);
     if (object.appearance !== undefined) readAppearance(object.appearance, undefined, type, `saved room objects[${index}].appearance`);
@@ -86,13 +89,8 @@ function decodeRoom(value: unknown): RoomDefinition {
     if (object.logic !== undefined) {
       const logic = record(object.logic, `room objects[${index}].logic`);
       if (logic.kind === "lock") {
-        strings(logic.requiredClues, "lock.requiredClues");
-        const mechanism = record(logic.mechanism, "lock.mechanism");
-        if (typeof logic.id !== "string" || typeof logic.starting !== "boolean" || typeof logic.completesRoom !== "boolean" ||
-            !["code-lock", "key-lock", "item-socket"].includes(String(mechanism.type)) ||
-            (mechanism.type === "code-lock" && (typeof mechanism.code !== "string" || !/^\d+$/.test(mechanism.code)))) {
-          throw new Error("Malformed saved room: invalid lock logic");
-        }
+        if (typeof logic.completesRoom !== "boolean") throw new Error("Malformed saved room: invalid lock logic");
+        readLock(logic, `saved room objects[${index}].logic`);
       } else if (logic.kind === "clue") {
         if (typeof logic.starting !== "boolean" || typeof logic.content !== "string") throw new Error("Malformed saved room: invalid clue logic");
       } else if (logic.kind !== "key" || typeof logic.insideObjectId !== "string") {
@@ -100,10 +98,57 @@ function decodeRoom(value: unknown): RoomDefinition {
       }
     }
   });
-  return room as unknown as RoomDefinition;
+  const definition = room as unknown as RoomDefinition;
+  validateReferences(definition);
+  return definition;
 }
 
-function decodeProgress(value: unknown): Progress {
+function validatePuzzleProgress(raw: unknown, room: RoomDefinition, progress: Progress): void {
+  const states = record(raw, "progress.mechanisms");
+  const installed = new Set<string>();
+  for (const [lockId, entry] of Object.entries(states)) {
+    const state = record(entry, `progress.mechanisms.${lockId}`);
+    const lock = room.objects.find(({ logic }) => logic?.kind === "lock" && logic.id === lockId)?.logic;
+    const mechanism = lock?.kind === "lock" ? lock.mechanism : undefined;
+    const solved = progress.solved.includes(lockId);
+    const invalid = () => new Error(`Malformed saved progress: invalid state for ${lockId}`);
+    if (!mechanism || state.type !== mechanism.type) throw invalid();
+    switch (mechanism.type) {
+      case "visual-match":
+        if (typeof state.selected !== "string" || !mechanism.choices.includes(state.selected) ||
+            (solved && state.selected !== mechanism.answer)) throw invalid();
+        break;
+      case "overlay-align": {
+        const pose = readOverlayPose(state.pose, `saved progress.mechanisms.${lockId}.pose`);
+        if (!overlayFits(mechanism, pose) || (state.itemId !== undefined && state.itemId !== mechanism.itemId) ||
+            (solved && (!state.itemId || !overlayAligned(mechanism, pose)))) throw invalid();
+        break;
+      }
+      case "symbol-sequence":
+        strings(state.entries, `progress.mechanisms.${lockId}.entries`);
+        if (state.entries.length > mechanism.answer.length || state.entries.some((id) => !mechanism.symbols.some((symbol) => symbol.id === id))) throw invalid();
+        if (solved && (state.entries.length !== mechanism.answer.length || state.entries.some((id, index) => id !== mechanism.answer[index]))) throw invalid();
+        break;
+      case "ordered-sockets":
+        if (!Array.isArray(state.slots) || state.slots.length !== mechanism.answer.length ||
+            state.slots.some((id, index) => (id !== null && (typeof id !== "string" || !mechanism.items.includes(id))) ||
+              (solved && id !== mechanism.answer[index]))) throw invalid();
+        break;
+      default:
+        throw invalid();
+    }
+    for (const itemId of installedItems(state as unknown as PuzzleProgress)) {
+      if (!itemId) continue;
+      if (installed.has(itemId) || progress.held.some(({ objectId }) => objectId === itemId) ||
+          progress.dropped?.some(({ objectId }) => objectId === itemId)) {
+        throw new Error(`Malformed saved progress: item ${itemId} has more than one location`);
+      }
+      installed.add(itemId);
+    }
+  }
+}
+
+function decodeProgress(value: unknown, room: RoomDefinition): Progress {
   const data = versioned(value, "progress");
   const { __version: _version, ...progress } = data;
   if (typeof progress.complete !== "boolean") {
@@ -128,7 +173,15 @@ function decodeProgress(value: unknown): Progress {
   if (progress.expired !== undefined && typeof progress.expired !== "boolean") throw new Error("Malformed saved progress: expired must be boolean");
   const inspected = progress.inspected ?? [];
   strings(inspected, "progress.inspected");
-  return { ...progress, inspected } as unknown as Progress;
+  if (progress.details !== undefined) {
+    strings(progress.details, "progress.details");
+    if (progress.details.some((id) => !inspected.includes(id) || !room.objects.find((object) => object.id === id)?.detail)) {
+      throw new Error("Malformed saved progress: detail discoveries must reference inspected detail artwork");
+    }
+  }
+  const decoded = { ...progress, inspected } as unknown as Progress;
+  if (progress.mechanisms !== undefined) validatePuzzleProgress(progress.mechanisms, room, decoded);
+  return decoded;
 }
 
 function encodeRoom(room: RoomDefinition): string {
@@ -177,7 +230,7 @@ export class SessionStore {
         const roomData = versioned(rawRoom, "room");
         const progressData = versioned(rawProgress, "progress");
         const room = decodeRoom(rawRoom);
-        const progress = decodeProgress(rawProgress);
+        const progress = decodeProgress(rawProgress, room);
         // Startup ownership recovery is separate from shape migration; both preserve dropped poses.
         const needsMigration = roomData.__version === undefined || progressData.__version === undefined || progressData.inspected === undefined;
         const hasStaleHolders = progress.held.length > 0;
@@ -210,7 +263,7 @@ export class SessionStore {
     const row = this.db.prepare("SELECT room, progress FROM sessions WHERE code = ?").get(code);
     if (!row) return;
     const room = decodeRoom(parseJson(row.room, "room"));
-    const progress = decodeProgress(parseJson(row.progress, "progress"));
+    const progress = decodeProgress(parseJson(row.progress, "progress"), room);
     return { code, room, progress };
   }
 

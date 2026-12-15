@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" role="img" aria-labelledby="title desc">
+ <title id="title">Magnified boot wear</title><desc id="desc">The heel's outer-right nail is missing, and a diagonal cut crosses the forefoot.</desc>
+ <defs><pattern id="paper" width="15" height="15" patternUnits="userSpaceOnUse"><rect width="15" height="15" fill="#eee0be"/><circle cx="4" cy="8" r=".6" fill="#a58c62" opacity=".25"/></pattern><pattern id="mud" width="20" height="18" patternUnits="userSpaceOnUse"><rect width="20" height="18" fill="#79583c"/><circle cx="5" cy="7" r="3" fill="#5a422f"/><circle cx="16" cy="13" r="3" fill="#957149"/></pattern></defs>
+ <rect width="760" height="520" rx="24" fill="#29251f"/><rect x="18" y="18" width="724" height="484" rx="14" fill="url(#paper)" stroke="#987a4f" stroke-width="5"/>
+ <text x="380" y="54" text-anchor="middle" font-family="Georgia,serif" font-size="18" letter-spacing="3" fill="#4d463a">TOE ↑</text>
+ <path d="M297 444c-26-22-40-72-37-128 3-38 25-64 38-95 13-35 10-76 20-111 8-29 25-52 43-52s35 23 43 52c10 35 7 76 20 111 13 31 35 57 38 95 3 56-11 106-37 128-29 26-99 26-128 0z" fill="url(#mud)" stroke="#493a2b" stroke-width="8"/>
+ <path d="M300 360q60-25 120 0M297 389q63-24 126 0M314 420q46-17 92 0" fill="none" stroke="#c0a477" stroke-width="7" opacity=".8"/><g fill="#28251f" stroke="#dfcda4" stroke-width="4"><circle cx="286" cy="416" r="13"/><circle cx="308" cy="449" r="13"/><circle cx="360" cy="461" r="13"/><circle cx="412" cy="449" r="13"/></g><circle cx="434" cy="416" r="15" fill="url(#paper)" stroke="#28251f" stroke-width="5" stroke-dasharray="4 5"/>
+ <path d="M320 196l80 50" stroke="#f1d8aa" stroke-width="18" stroke-linecap="round"/><path d="M320 196l80 50" stroke="#3f3026" stroke-width="6" stroke-linecap="round"/>
+</svg>

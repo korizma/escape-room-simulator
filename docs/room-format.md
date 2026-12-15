@@ -52,7 +52,7 @@ The note supplies the safe code. Opening the safe exposes the key and activates 
 
 ## Rooms and coordinates
 
-Each JSON file contains an array of rooms. A room has a unique `id`, positive `size` dimensions in meters, at least one floor-level spawn, and an `objects` array. Optional `durationSeconds` adds a whole-number time limit.
+Each JSON file contains an array of rooms. A room has a unique `id`, positive `size` dimensions in meters, at least one floor-level spawn, and an `objects` array. Optional `title`, `brief`, and `completionMessage` supply player-facing copy. Optional `durationSeconds` adds a whole-number time limit; the host can turn that timer off when creating a session. This choice is saved with the session.
 
 Positions are `[x, y, z]` in meters from the southwest floor corner. X points east, Y up, and Z north. Rotation is in degrees, applied around fixed X, then Y, then Z axes; it defaults to zero. An unrotated object's front faces positive Z. Solid furniture and doors use a floor-level origin; notes, keys, and tiles use their center.
 
@@ -152,7 +152,72 @@ A complete new template can supply its own `type`, `appearance`, `canBePickedUp`
 
 The server resolves templates and anchors before saving a session's room definition. Existing sessions retain their resolved appearance and puzzle data when catalogs are edited; newly created sessions use the updated catalog.
 
-## Existing room files
+## Illustrated clues and investigation tools
+
+Objects can carry `label`, `visual: { src, label }`, and `detail: { src, label }`. Visual sources must be local images at `/room-assets/<folder>/<filename>.svg` (also PNG, WebP, JPG or JPEG). Put the files under `public/room-assets/`; remote URLs, nested paths and traversal are rejected. The visual label is an accessible description. Images appear on the object's clue surface, in inspection, and in the shared journal. Ordinary text clues continue to work.
+
+```json
+{
+  "id": "boot-evidence",
+  "template": "holmes-evidence-drawer",
+  "label": "Compare the wear.",
+  "location": { "position": [2, 0, 2] },
+  "visual": {
+    "src": "/room-assets/sherlock-holmes/boot-evidence.svg",
+    "label": "Muddy boot impression"
+  },
+  "detail": {
+    "src": "/room-assets/sherlock-holmes/boot-evidence-detail.svg",
+    "label": "Enlarged boot wear"
+  }
+}
+```
+
+A collectible `prop` with `tool: "magnifier"` can reveal an object's `detail` when held. Add that capability explicitly to the room instance using `holmes-magnifier`. The server checks tool ownership and interaction range. Discovering detail upgrades that object's existing journal entry for the whole team; its source is withheld from ordinary room snapshots until discovered through inspection. The journal retains the image after the tool is dropped or its holder leaves.
+
+## Investigation mechanisms
+
+The new mechanisms use an object's `logic` directly. The three existing `lock.template` presets remain available for their original mechanisms. A new station's common logic looks like this:
+
+```json
+{
+  "id": "match-boot-evidence",
+  "starting": true,
+  "requiredClues": [],
+  "mechanism": {
+    "type": "visual-match",
+    "choices": ["moon-card", "crown-card", "anchor-card"],
+    "answer": "moon-card",
+    "requiresDetail": "boot-evidence"
+  },
+  "records": ["moon-card"]
+}
+```
+
+`requiresSolved` optionally lists puzzle IDs that must all be solved before submission succeeds. The loader rejects missing prerequisites and cycles. `records` lists clue object IDs to add to the shared journal on success, even if those clues are not separate visible objects. It does not expose an unavailable clue in the room; use `reveals` for that. Contained rewards become accessible when their parent station opens. A station still has one mechanism and one optional `reveals` target.
+
+| Mechanism | Definition | Player actions |
+| --- | --- | --- |
+| `visual-match` | `choices`: at least two distinct visual clue object IDs; `answer`: one of those IDs; optional `requiresDetail`: object with detailed art | Inspect, choose a comparison card, submit |
+| `overlay-align` | `itemId`, `grid: [columns,rows]`, `sheet: [columns,rows]`, `initial: {x,y,turn}`, `registrations: [{hole:[u,v],stud:[x,y]}]` | Install held sheet, slide, rotate, remove before solving, submit |
+| `symbol-sequence` | `symbols: [{id,label,pulses,visual?}]`, `signal`: array of pulse strings, `answer`: ordered symbol IDs | Replay signal, append symbols, undo, clear, submit |
+| `ordered-sockets` | `items`: distinct collectible puzzle-piece IDs; `answer`: ordered item IDs | Place held tile, remove tile, move installed tile to empty slot, submit |
+
+Overlay coordinates start at the lower-left grid point. `turn` is 0–3 counterclockwise quarter turns around the sheet's local origin, followed by translation `(x,y)`. `sheet: [4,4]` therefore has corners `(0,0)` and `(3,3)`. All corners must remain within the grid. Registration holes and studs are paired in array order; the loader requires a legal solution. The Sherlock map's unique solution is `{x:4,y:1,turn:1}`. Use at least two registration pairs and distinct shapes to make their correspondence clear.
+
+Pulse strings contain `.` and `-`, with at most 12 pulses per group. Supply the room's decoding legend; no knowledge of Morse is assumed. Optional visual art on each symbol supplies a pictogram. Playback is local, while the entered sequence is shared. Submissions use discrete symbols rather than timing-sensitive input.
+
+Installation transfers a physical item out of inventory. Installed sheets and socket contents stay installed through disconnects and server restarts. Removal checks the current item identity and requires a free inventory slot; direct moves between empty/filled sockets do not require inventory space. Solved stations cannot be edited. An item can belong to only one installation mechanism. Existing loose/held item recovery rules remain unchanged.
+
+### Sherlock object collection
+
+The built-in collection also includes `holmes-magnifier`, `boot-evidence-tray`, `holmes-evidence-drawer`, `london-route-board`, `route-tracing-sheet`, `courier-telegraph`, `courier-dispatch-box`, `holmes-writing-desk`, `holmes-bookshelf`, `holmes-fireplace`, and the `moon-tile`, `anchor-tile`, `crown-tile` variations. Tile appearance accepts `emblem: "moon" | "anchor" | "crown"`; other models do not accept an emblem.
+
+Drawers, map boards and telegraphs offer a named `reward` anchor at the exposed reward shelf or open-tray position. Place a child with `location.on` / `anchor: "reward"` and **also** `insideObjectId` pointing to the station: only `interior` anchors imply containment automatically. The reward pose is static and chosen to be accessible after opening. Use separate offsets for multiple rewards.
+
+See the playable [Sherlock room](../rooms/sherlock-holmes.json), its [design and work checklist](rooms/sherlock-holmes-plan.md), and the [online reference photos](ui/object-catalog/reference-photos/sherlock-holmes/README.md).
+
+## Legacy room files
 
 The original `type` and `logic` format remains supported. For example, an existing safe's lock can still be authored as:
 

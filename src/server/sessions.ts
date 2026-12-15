@@ -3,6 +3,7 @@ import type { PlayerView, ServerMessage } from "../shared/protocol.js";
 import { decodeClientMessage, isRejoinToken } from "./client-message-decoder.js";
 import { createStateViews, interact, viewState } from "./puzzles.js";
 import type { Progress } from "./puzzles.js";
+import { roomInfo } from "./rooms.js";
 import type { RoomDefinition } from "./rooms.js";
 import type { Participant, SavedSession, SessionStore } from "./storage.js";
 
@@ -72,7 +73,10 @@ export class Sessions {
       if (message.type === "create") {
         const room = this.rooms.get(message.roomId);
         if (!room) return fail("This room is unavailable.");
-        const { participant, token, ...saved } = this.store.create(room, name);
+        const { participant, token, ...saved } = this.store.create(
+          message.timed === false ? { ...room, durationSeconds: undefined } : room,
+          name,
+        );
         this.attach(peer, { ...saved, players: new Map(), moved: false }, participant, token);
         return;
       }
@@ -112,7 +116,7 @@ export class Sessions {
     if ("error" in outcome) return fail(outcome.error);
     if (outcome.progress) this.updateProgress(session, outcome.progress);
     if ("note" in outcome && outcome.note !== undefined) {
-      peer.send({ type: "note", objectId: message.objectId, content: outcome.note });
+      peer.send({ type: "note", objectId: message.objectId, content: outcome.note, ...(outcome.visual ? { visual: outcome.visual } : {}) });
     }
     if ("pickedUp" in outcome) {
       const { id, name } = player.view;
@@ -175,7 +179,7 @@ export class Sessions {
       type: "snapshot",
       code: session.code,
       rejoinToken: token,
-      room: { id: session.room.id, size: session.room.size, durationSeconds: session.room.durationSeconds },
+      room: roomInfo(session.room),
       player: player.view,
       players: this.otherPlayers(session, id),
       state: viewState(session.room, session.progress, id),

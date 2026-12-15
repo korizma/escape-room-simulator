@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" role="img" aria-labelledby="title desc">
+ <title id="title">Courier route tracing sheet</title><desc id="desc">A translucent four by four square overlay with three registration holes: circle at zero zero, triangle at two zero, square at zero three. Its three viewing windows are positioned at one one, three one, and one two in sheet coordinates.</desc>
+ <rect x="8" y="8" width="464" height="464" rx="16" fill="#dbe2cf" fill-opacity=".74" stroke="#8e805e" stroke-width="7"/>
+ <g stroke="#94a087" stroke-width="2" opacity=".58"><path d="M120 12v456M232 12v456M344 12v456M12 120h456M12 232h456M12 344h456"/></g>
+ <g fill="#29251f" stroke="#bc9047" stroke-width="7"><circle cx="64" cy="416" r="23"/><path d="M288 438l24-42 24 42z"/><rect x="40" y="40" width="48" height="48" rx="4"/></g>
+ <g fill="#f7f1df" fill-opacity=".86" stroke="#53725a" stroke-width="4"><rect x="148" y="292" width="64" height="64" rx="5"/><rect x="372" y="292" width="64" height="64" rx="5"/><rect x="148" y="180" width="64" height="64" rx="5"/></g>
+ <g fill="none" stroke="#66806b" stroke-width="3"><path d="M162 324h36m-18-18v36M386 324h36m-18-18v36M162 212h36m-18-18v36"/></g>
+ <text x="240" y="242" text-anchor="middle" font-family="Georgia,serif" font-size="19" fill="#62705e">TRACE • TURN • SLIDE</text>
+</svg>

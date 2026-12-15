@@ -4,6 +4,8 @@ import { keyForInteraction } from "./inventory.js";
 import { clearCachedRecentSession, forgetSession, recentSessions, RECENT_SESSION_PREFIX, rememberSession } from "./recent-sessions.js";
 import { RoomScene } from "./room-scene.js";
 import { RecentSessionController } from "./recent-session-controller.js";
+import { itemArt, titleFromId, visualViewer } from "./clue-viewer.js";
+import { PuzzlePanel, puzzleStationTitle } from "./puzzle-panel.js";
 
 type Handshake = Extract<ClientMessage, { type: "create" | "join" | "resume" }>;
 type LobbyMode = "create" | "join";
@@ -24,6 +26,9 @@ const playerName = element<HTMLInputElement>("name");
 const createSessionFields = element("create-session-fields");
 const roomSelect = element<HTMLSelectElement>("room");
 const roomStatus = element("room-status");
+const roomBrief = element("room-brief");
+const timerField = element("timer-field");
+const timed = element<HTMLInputElement>("timed");
 const createButton = element<HTMLButtonElement>("create");
 const joinSessionFields = element("join-session-fields");
 const joinCode = element<HTMLInputElement>("join-code");
@@ -77,6 +82,7 @@ const clocks = ["ready-clock", "hud-clock", "puzzle-clock", "journal-clock"].map
   return { clock, time };
 });
 const copyFeedbackTimers = new WeakMap<HTMLButtonElement, number>();
+const roomsById = new Map<string, RoomInfo>();
 let recentSessionController: RecentSessionController;
 
 let page: Page = "lobby";
@@ -87,6 +93,7 @@ let scene: RoomScene | undefined;
 let state: RoomStateView | undefined;
 let localPlayerId: string | undefined;
 let pendingLock: string | undefined;
+let stationPanel: PuzzlePanel | undefined;
 let inspectedItemId: string | undefined;
 let inspectingRoomObject = false;
 let journalOpenedFromMenu = false;
@@ -94,6 +101,7 @@ let feedbackTimeout = 0;
 let controlsTimeout = 0;
 let selectedInventorySlot = 0;
 let durationSeconds: number | undefined;
+let completionMessage: string | undefined;
 let countdownEnd: number | undefined;
 let countdownTimeout = 0;
 
@@ -111,9 +119,10 @@ const inventorySlots = Array.from({ length: INVENTORY_SLOT_COUNT }, (_, index) =
   const keyIcon = makeItemIcon("key-icon");
   const noteIcon = makeItemIcon("inventory-note-icon");
   const itemIcon = makeItemIcon("inventory-item-icon");
-  button.append(digit, keyIcon, noteIcon, itemIcon);
+  const art = makeItemIcon("inventory-art");
+  button.append(digit, keyIcon, noteIcon, itemIcon, art);
   inventory.append(button);
-  return { button, keyIcon, noteIcon, itemIcon };
+  return { button, keyIcon, noteIcon, itemIcon, art, artSignature: "" };
 });
 
 function showPage(next: Page) {
@@ -176,27 +185,35 @@ function notify(message: string) {
   feedbackTimeout = window.setTimeout(() => displayMessage(feedback, ""), 4200);
 }
 
-function titleFromId(id: string) {
-  return id.replace(/[-_]+/g, " ").replace(/^./, (character) => character.toUpperCase());
+function isReadable(object: ObjectView | undefined) {
+  return object?.type === "document" || object?.type === "surface-marking" || !!object?.visual || !!object?.hasDetail;
 }
 
-function isReadable(object: ObjectView | undefined) {
-  return object?.type === "document" || object?.type === "surface-marking";
+function heldItem(view = state) {
+  return view?.heldItems[selectedInventorySlot];
 }
 
 function renderInventory() {
   const heldItems = state?.heldItems ?? [];
-  for (const [index, { button, keyIcon, noteIcon, itemIcon }] of inventorySlots.entries()) {
+  for (const [index, slot] of inventorySlots.entries()) {
+    const { button, keyIcon, noteIcon, itemIcon, art } = slot;
     const item = heldItems[index];
     const isKey = item?.type === "key";
     const isNote = isReadable(item);
-    const label = `Slot ${index + 1}, ${item ? titleFromId(item.id) : "empty"}`;
+    const artSignature = JSON.stringify([item?.visual, item?.tool, item?.appearance?.emblem]);
+    if (slot.artSignature !== artSignature) {
+      slot.artSignature = artSignature;
+      const illustration = item && itemArt(item);
+      art.replaceChildren(...(illustration ? [illustration] : []));
+      art.hidden = !illustration;
+    }
+    const label = `Slot ${index + 1}, ${item ? item.label ?? titleFromId(item.id) : "empty"}`;
     button.setAttribute("aria-label", label);
     button.setAttribute("aria-pressed", String(index === selectedInventorySlot));
     button.title = label;
-    keyIcon.hidden = !isKey;
-    noteIcon.hidden = !isNote;
-    itemIcon.hidden = !item || isKey || isNote;
+    keyIcon.hidden = !isKey || !art.hidden;
+    noteIcon.hidden = !isNote || !art.hidden;
+    itemIcon.hidden = !item || isKey || isNote || !art.hidden;
   }
   const selectedItem = heldItems[selectedInventorySlot];
   const inspectedItem = inspectingRoomObject
@@ -211,6 +228,7 @@ function selectInventorySlot(index: number) {
   if (selectedInventorySlot === index) return;
   selectedInventorySlot = index;
   renderInventory();
+  updateStation();
 }
 
 function openSocket() {
@@ -233,15 +251,23 @@ recentSessionController = new RecentSessionController({
   reportError: (message) => displayMessage(lobbyError, message),
   clearError: () => displayMessage(lobbyError, ""),
   openSocket,
-  titleFromId,
+  titleFromId: (id) => roomsById.get(id)?.title ?? titleFromId(id),
 });
+
+function updateRoomOptions() {
+  const room = roomsById.get(roomSelect.value);
+  displayMessage(roomBrief, room?.brief ?? "");
+  timerField.hidden = room?.durationSeconds === undefined;
+}
 
 async function loadRooms() {
   try {
     const response = await fetch("/api/rooms");
     if (!response.ok) throw new Error();
     const { rooms } = await response.json() as { rooms: RoomInfo[] };
-    roomSelect.replaceChildren(...rooms.map((room) => new Option(titleFromId(room.id), room.id)));
+    for (const room of rooms) roomsById.set(room.id, room);
+    roomSelect.replaceChildren(...rooms.map((room) => new Option(room.title ?? titleFromId(room.id), room.id)));
+    updateRoomOptions();
     createButton.disabled = rooms.length === 0;
     if (!rooms.length) displayMessage(roomStatus, "No room files are available.");
   } catch {
@@ -256,9 +282,8 @@ function disconnect() {
 }
 
 function dismissDialogs() {
-  pendingLock = undefined;
   journalOpenedFromMenu = false;
-  endInspection();
+  resetPuzzle();
   if (puzzle.open) puzzle.close();
   if (journal.open) journal.close();
   if (sessionMenu.open) sessionMenu.close();
@@ -366,13 +391,15 @@ function receive(message: ServerMessage) {
       returnToLobby("The host deleted this session.");
       break;
     case "note":
-      if (page === "play" && !puzzle.open && !sessionMenu.open && !journal.open) {
+      if (stationPanel?.objectId === message.objectId && message.visual) {
+        stationPanel.showDetail(message.visual);
+      } else if (page === "play" && !puzzle.open && !sessionMenu.open && !journal.open) {
         const slot = state?.heldItems.findIndex(({ id }) => id === message.objectId) ?? -1;
         if (slot >= 0) {
           selectInventorySlot(slot);
         } else {
           const object = state?.objects.find(({ id }) => id === message.objectId);
-          if (object) inspectObject({ ...object, text: message.content }, true);
+          if (object) inspectObject({ ...object, text: message.content, visual: message.visual ?? object.visual }, true);
         }
       }
       break;
@@ -407,6 +434,7 @@ function applySnapshot(message: Extract<ServerMessage, { type: "snapshot" }>) {
   scene?.dispose();
   scene = undefined;
   durationSeconds = message.room.durationSeconds;
+  completionMessage = message.room.completionMessage;
 
   try {
     scene = new RoomScene(viewport, inventoryHud, message.room, message.player, {
@@ -430,7 +458,11 @@ function applySnapshot(message: Extract<ServerMessage, { type: "snapshot" }>) {
 }
 
 function applyState(next: RoomStateView) {
-  const journalChanged = state?.clues.length !== next.clues.length;
+  const journalChanged = !state || state.clues.length !== next.clues.length || next.clues.some((clue, index) => {
+    const previous = state!.clues[index];
+    return previous.objectId !== clue.objectId || previous.content !== clue.content ||
+      previous.visual?.src !== clue.visual?.src || previous.visual?.label !== clue.visual?.label;
+  });
   state = next;
   syncCountdown(next);
   scene?.updateObjects(next.objects);
@@ -440,12 +472,14 @@ function applyState(next: RoomStateView) {
   if (next.complete || next.expired) {
     scene?.disable();
     dismissDialogs();
-    resultTitle.textContent = next.expired ? "Time’s up" : "Room escaped";
+    resultTitle.textContent = next.expired ? "Time’s up" : completionMessage ?? "Room escaped";
     if (next.expired) resultTitle.setAttribute("data-expired", "");
     else resultTitle.removeAttribute("data-expired");
     showPage("complete");
   } else if (pendingLock && next.objects.some((object) => object.id === pendingLock && object.open)) {
     closePuzzle();
+  } else {
+    updateStation();
   }
 }
 
@@ -465,7 +499,8 @@ function canCollect(object: ObjectView) {
 
 function updatePrompt(object: ObjectView | undefined) {
   let text = "";
-  if (object && canCollect(object)) text = object.type === "key" ? "E · Pick up key" : "E · Pick up";
+  if (object?.puzzle && !object.open) text = `E · ${puzzleStationTitle(object.puzzle)}`;
+  else if (object && canCollect(object)) text = object.type === "key" ? "E · Pick up key" : "E · Pick up";
   else if (isReadable(object)) text = "E · Read";
   else if (object?.canBePickedUp) text = "Inventory full";
   else if (object?.lock && !object.open) {
@@ -474,7 +509,7 @@ function updatePrompt(object: ObjectView | undefined) {
     else if (object.lock.type === "item-socket") {
       const item = state?.heldItems[selectedInventorySlot];
       text = item ? `E · Insert ${titleFromId(item.id)}` : "Select a puzzle piece";
-    } else {
+    } else if (object.lock.type === "key-lock") {
       const keyId = keyForInteraction(state?.heldItems ?? [], selectedInventorySlot);
       if (keyId) text = `E · Unlock with ${titleFromId(keyId)}`;
       else text = state?.heldItems.some(({ type }) => type === "key") ? "Select a key to hold" : "Key required";
@@ -487,24 +522,27 @@ function interact() {
   if (page !== "play" || puzzle.open || journal.open || sessionMenu.open) return;
   const target = scene?.lookingAt();
   if (!target) return;
-  if (canCollect(target)) {
+  if (target.puzzle && !target.open) {
+    openStation(target);
+  } else if (canCollect(target)) {
     sendInteraction({ type: "pickUpItem", objectId: target.id });
   } else if (isReadable(target)) {
-    sendInteraction({ type: "inspect", objectId: target.id });
+    const tool = heldItem();
+    sendInteraction({ type: "inspect", objectId: target.id, ...(target.hasDetail && tool?.tool === "magnifier" ? { toolId: tool.id } : {}) });
   } else if (!target.canBePickedUp && target.lock?.available && !target.open) {
     if (target.lock.type === "code-lock") {
       openKeypad(target.id, target.lock.digits ?? 16);
     } else if (target.lock.type === "item-socket") {
       const item = state?.heldItems[selectedInventorySlot];
       if (item) sendInteraction({ type: "insertPiece", objectId: target.id, itemId: item.id });
-    } else {
+    } else if (target.lock.type === "key-lock") {
       const keyId = keyForInteraction(state?.heldItems ?? [], selectedInventorySlot);
       if (keyId) sendInteraction({ type: "useKey", objectId: target.id, keyId });
     }
   }
 }
 
-function openPuzzle(view: "keypad" | "inspect", title: string, content: HTMLElement) {
+function openPuzzle(view: "keypad" | "inspect" | "visual" | "station", title: string, content: HTMLElement) {
   scene?.disable();
   displayMessage(puzzleError, "");
   puzzle.dataset.view = view;
@@ -516,10 +554,46 @@ function openPuzzle(view: "keypad" | "inspect", title: string, content: HTMLElem
 
 function closePuzzle(capture = true) {
   if (!puzzle.open) return;
-  pendingLock = undefined;
-  endInspection();
+  resetPuzzle();
   puzzle.close();
   if (page === "play") scene?.enable(capture);
+}
+
+function resetPuzzle() {
+  pendingLock = undefined;
+  stationPanel?.dispose();
+  stationPanel = undefined;
+  endInspection();
+}
+
+function updateStation() {
+  if (!stationPanel || !state) return;
+  const object = state.objects.find(({ id }) => id === stationPanel?.objectId);
+  if (!object?.puzzle || object.open) closePuzzle();
+  else stationPanel.update(state, object);
+}
+
+function openStation(object: ObjectView) {
+  if (!object.puzzle || !state) return;
+  const inspect = (toolId: string) => {
+    displayMessage(puzzleError, "");
+    sendInteraction({ type: "inspect", objectId: object.id, toolId });
+  };
+  stationPanel = new PuzzlePanel({ ...object, puzzle: object.puzzle }, {
+    send: (action) => {
+      displayMessage(puzzleError, "");
+      sendInteraction({ type: "puzzleAction", objectId: object.id, action });
+    },
+    inspect,
+    selectedItem: heldItem,
+    selectSlot: selectInventorySlot,
+  });
+  stationPanel.update(state, object);
+  const previousClue = state.clues.find(({ objectId }) => objectId === object.id)?.visual;
+  if (previousClue && previousClue.src !== object.visual?.src) stationPanel.showDetail(previousClue);
+  openPuzzle("station", puzzleStationTitle(object.puzzle), stationPanel.element);
+  const tool = heldItem();
+  if (object.hasDetail && tool?.tool === "magnifier") inspect(tool.id);
 }
 
 function inspectHeldItem() {
@@ -531,6 +605,13 @@ function inspectObject(item: ObjectView, fromRoom = false) {
   if (!scene || page !== "play" || puzzle.open || journal.open || sessionMenu.open) return;
 
   const content = document.createElement("div");
+  if (item.visual) {
+    content.className = "visual-inspection";
+    content.append(visualViewer(item.visual).element);
+    if (item.text && item.text !== item.visual.label) content.append(noteText(item.text));
+    openPuzzle("visual", item.label ?? item.visual.label, content);
+    return;
+  }
   const preview = document.createElement("div");
   preview.className = "inspect-preview";
   content.append(preview);
@@ -538,7 +619,7 @@ function inspectObject(item: ObjectView, fromRoom = false) {
   inspectedItemId = item.id;
   inspectingRoomObject = fromRoom;
   scene.setHeldItem(item);
-  openPuzzle("inspect", titleFromId(item.id), content);
+  openPuzzle("inspect", item.label ?? titleFromId(item.id), content);
   puzzleContent.scrollTop = 0;
   scene.setInspection(preview);
 }
@@ -636,12 +717,14 @@ function renderJournal() {
   const clues = state?.clues ?? [];
   journalEmpty.hidden = clues.length > 0;
   journalList.hidden = clues.length === 0;
-  const rows = clues.map(({ objectId, content }) => {
+  const rows = clues.map(({ objectId, content, visual }) => {
     const row = document.createElement("li");
     row.className = "note";
     const title = document.createElement("strong");
-    title.textContent = titleFromId(objectId);
-    row.append(title, noteText(content));
+    title.textContent = visual?.label ?? titleFromId(objectId);
+    row.append(title);
+    if (visual) row.append(visualViewer(visual).element);
+    if (content && content !== visual?.label) row.append(noteText(content));
     return row;
   });
   journalList.replaceChildren(...rows);
@@ -698,6 +781,10 @@ function setLobbyMode(mode: LobbyMode) {
 
 joinCode.addEventListener("input", () => showJoinCodeError());
 joinCode.addEventListener("invalid", () => showJoinCodeError("Enter the join code."));
+roomSelect.addEventListener("change", () => {
+  timed.checked = true;
+  updateRoomOptions();
+});
 
 switchLobbyMode.addEventListener("click", () => {
   setLobbyMode(lobbyMode === "create" ? "join" : "create");
@@ -722,7 +809,8 @@ lobbyForm.addEventListener("submit", (event) => {
     }
     connect({ type: "join", code, name });
   } else if (roomSelect.value) {
-    connect({ type: "create", roomId: roomSelect.value, name });
+    const timer = roomsById.get(roomSelect.value)?.durationSeconds;
+    connect({ type: "create", roomId: roomSelect.value, name, ...(timer !== undefined ? { timed: timed.checked } : {}) });
   }
 });
 
@@ -730,6 +818,7 @@ enter.addEventListener("click", enterRoom);
 retry.addEventListener("click", () => { if (lastHandshake) connect(lastHandshake); });
 closePuzzleButton.addEventListener("click", () => closePuzzle());
 puzzle.addEventListener("cancel", (event) => { event.preventDefault(); closePuzzle(); });
+puzzle.addEventListener("close", () => { if (!puzzle.open) resetPuzzle(); });
 puzzle.addEventListener("keydown", (event) => {
   if (!inspectedItemId || event.code !== "Space") return;
   event.preventDefault();

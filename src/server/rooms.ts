@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { OBJECT_TYPES, PLAYER_RADIUS } from "../shared/protocol.js";
-import type { LockType, ObjectType, RoomInfo, RoomSize, Vec3 } from "../shared/protocol.js";
+import { OBJECT_TYPES, PLAYER_RADIUS, PUZZLE_INPUT_LIMIT, transformOverlayPoint } from "../shared/protocol.js";
+import type { GridPoint, ObjectType, OverlayPose, OverlayRegistration, RoomInfo, RoomSize, SequenceSymbol, ToolCapability, Vec3, VisualClue } from "../shared/protocol.js";
 import { DEFAULT_OBJECT_TEMPLATES, getDefaultAppearance, getObjectSize, isSolidObject } from "../shared/object-catalog.js";
 import type { ObjectAnchor, ObjectAppearance, ObjectTemplate } from "../shared/object-catalog.js";
 import { DEFAULT_CATALOG, loadCatalog, readAppearance } from "./object-catalog.js";
@@ -12,10 +12,29 @@ export interface Lock {
   id: string;
   starting: boolean;
   requiredClues: string[];
-  mechanism: { type: "code-lock"; code: string } | { type: Exclude<LockType, "code-lock"> };
+  mechanism: LockMechanism;
+  requiresSolved?: string[];
   reveals?: string;
+  records?: string[];
   completesRoom: boolean;
 }
+
+export type OverlayMechanism = {
+  type: "overlay-align";
+  itemId: string;
+  grid: GridPoint;
+  sheet: GridPoint;
+  initial: OverlayPose;
+  registrations: OverlayRegistration[];
+};
+
+export type PuzzleMechanism =
+  | { type: "visual-match"; choices: string[]; answer: string; requiresDetail?: string }
+  | OverlayMechanism
+  | { type: "symbol-sequence"; symbols: SequenceSymbol[]; signal: string[]; answer: string[] }
+  | { type: "ordered-sockets"; items: string[]; answer: string[] };
+
+type LockMechanism = { type: "code-lock"; code: string } | { type: "key-lock" | "item-socket" } | PuzzleMechanism;
 
 interface Clue {
   kind: "clue";
@@ -36,6 +55,10 @@ export interface RoomObject {
   canBePickedUp?: boolean;
   template?: string;
   appearance?: ObjectAppearance;
+  label?: string;
+  visual?: VisualClue;
+  detail?: VisualClue;
+  tool?: ToolCapability;
   insideObjectId?: string;
   lockMount?: ObjectAnchor;
   logic?: Lock | Clue | Key;
@@ -44,6 +67,10 @@ export interface RoomObject {
 export interface RoomDefinition extends RoomInfo {
   spawns: Vec3[];
   objects: RoomObject[];
+}
+
+export function roomInfo({ id, size, durationSeconds, title, brief, completionMessage }: RoomDefinition): RoomInfo {
+  return { id, size, durationSeconds, title, brief, completionMessage };
 }
 
 type Fields = Record<string, unknown>;
@@ -70,6 +97,14 @@ function boolean(value: unknown, label: string): boolean {
   return value;
 }
 
+export function readRoomMetadata(data: Fields): Pick<RoomInfo, "title" | "brief" | "completionMessage"> {
+  const metadata: Pick<RoomInfo, "title" | "brief" | "completionMessage"> = {};
+  for (const key of ["title", "brief", "completionMessage"] as const) {
+    if (data[key] !== undefined) metadata[key] = string(data[key], key);
+  }
+  return metadata;
+}
+
 function dimension(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     throw new Error(`${label} must be a positive number`);
@@ -88,14 +123,194 @@ function inside([x, y, z]: Vec3, size: RoomSize): boolean {
   return x >= 0 && x <= size.width && y >= 0 && y <= size.height && z >= 0 && z <= size.depth;
 }
 
-function readLogic(raw: unknown, type: ObjectType, label: string): RoomObject["logic"] {
+const roomVisualPath = /^\/room-assets\/[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_-]*\.(?:svg|png|webp|jpe?g)$/;
+
+export function isRoomVisualSource(src: string): boolean {
+  return roomVisualPath.test(src);
+}
+
+function readVisual(raw: unknown, label: string): VisualClue {
+  const data = fields(raw, label);
+  const src = string(data.src, `${label}.src`);
+  if (!isRoomVisualSource(src)) throw new Error(`${label}.src must reference a local room asset image`);
+  return { src, label: string(data.label, `${label}.label`) };
+}
+
+export function readRoomObjectClues(data: Fields, label: string): Pick<RoomObject, "label" | "visual" | "detail" | "tool"> {
+  const clues: Pick<RoomObject, "label" | "visual" | "detail" | "tool"> = {};
+  if (data.label !== undefined) clues.label = string(data.label, `${label}.label`);
+  if (data.visual !== undefined) clues.visual = readVisual(data.visual, `${label}.visual`);
+  if (data.detail !== undefined) clues.detail = readVisual(data.detail, `${label}.detail`);
+  if (data.tool !== undefined) {
+    if (data.tool !== "magnifier") throw new Error(`${label}.tool has an unknown capability`);
+    clues.tool = data.tool;
+  }
+  return clues;
+}
+
+function strings(raw: unknown, label: string): string[] {
+  return list(raw, label).map((value, index) => string(value, `${label}[${index}]`));
+}
+
+function unique<T>(values: T[], label: string): T[] {
+  if (new Set(values).size !== values.length) throw new Error(`${label} must not contain duplicates`);
+  return values;
+}
+
+function bounded<T>(values: T[], min: number, label: string): T[] {
+  if (values.length < min || values.length > PUZZLE_INPUT_LIMIT) {
+    throw new Error(`${label} must have between ${min} and ${PUZZLE_INPUT_LIMIT} entries`);
+  }
+  return values;
+}
+
+function integer(raw: unknown, min: number, max: number, label: string): number {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < min || raw > max) {
+    throw new Error(`${label} must be a whole number from ${min} to ${max}`);
+  }
+  return raw;
+}
+
+function point(raw: unknown, min: number, [maxX, maxY]: GridPoint, label: string): GridPoint {
+  const values = list(raw, label);
+  if (values.length !== 2) throw new Error(`${label} must have two coordinates`);
+  return [integer(values[0], min, maxX, `${label}[0]`), integer(values[1], min, maxY, `${label}[1]`)];
+}
+
+export function readOverlayPose(raw: unknown, label: string): OverlayPose {
+  const pose = fields(raw, label);
+  return {
+    x: integer(pose.x, 0, PUZZLE_INPUT_LIMIT - 1, `${label}.x`),
+    y: integer(pose.y, 0, PUZZLE_INPUT_LIMIT - 1, `${label}.y`),
+    turn: integer(pose.turn, 0, 3, `${label}.turn`),
+  };
+}
+
+export function overlayFits({ grid, sheet }: OverlayMechanism, pose: OverlayPose): boolean {
+  if (!Number.isInteger(pose.x) || !Number.isInteger(pose.y) || !Number.isInteger(pose.turn) || pose.turn < 0 || pose.turn > 3) return false;
+  const [columns, rows] = grid;
+  const [width, height] = sheet;
+  const corners: GridPoint[] = [[0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1]];
+  return corners.every((corner) => {
+    const [x, y] = transformOverlayPoint(corner, pose);
+    return x >= 0 && x < columns && y >= 0 && y < rows;
+  });
+}
+
+export function overlayAligned({ registrations }: OverlayMechanism, pose: OverlayPose): boolean {
+  return registrations.every(({ hole, stud }) => {
+    const [x, y] = transformOverlayPoint(hole, pose);
+    return x === stud[0] && y === stud[1];
+  });
+}
+
+function readOverlay(mechanism: Fields, label: string): OverlayMechanism {
+  const limit: GridPoint = [PUZZLE_INPUT_LIMIT, PUZZLE_INPUT_LIMIT];
+  const grid = point(mechanism.grid, 2, limit, `${label}.grid`);
+  const sheet = point(mechanism.sheet, 2, limit, `${label}.sheet`);
+  const registrations = bounded(list(mechanism.registrations, `${label}.registrations`), 2, `${label}.registrations`).map((raw, index) => {
+    const path = `${label}.registrations[${index}]`;
+    const registration = fields(raw, path);
+    return {
+      hole: point(registration.hole, 0, [sheet[0] - 1, sheet[1] - 1], `${path}.hole`),
+      stud: point(registration.stud, 0, [grid[0] - 1, grid[1] - 1], `${path}.stud`),
+    };
+  });
+  unique(registrations.map(({ hole }) => hole.join(",")), `${label} registration holes`);
+  unique(registrations.map(({ stud }) => stud.join(",")), `${label} registration studs`);
+  const definition: OverlayMechanism = {
+    type: "overlay-align", grid, sheet, registrations,
+    itemId: string(mechanism.itemId, `${label}.itemId`),
+    initial: readOverlayPose(mechanism.initial, `${label}.initial`),
+  };
+  if (!overlayFits(definition, definition.initial)) throw new Error(`${label}.initial must fit the grid`);
+  const [{ hole, stud }] = registrations;
+  const solvable = [0, 1, 2, 3].some((turn) => {
+    const [x, y] = transformOverlayPoint(hole, { x: 0, y: 0, turn });
+    const pose = { x: stud[0] - x, y: stud[1] - y, turn };
+    return overlayFits(definition, pose) && overlayAligned(definition, pose);
+  });
+  if (!solvable) throw new Error(`${label} registration holes cannot all align with the studs within the grid`);
+  return definition;
+}
+
+function readSequenceSymbol(raw: unknown, label: string): SequenceSymbol {
+  const symbol = fields(raw, label);
+  const pulses = string(symbol.pulses, `${label}.pulses`);
+  if (!/^[.-]{1,12}$/.test(pulses)) throw new Error(`${label}.pulses must contain 1 to 12 dots or dashes`);
+  return {
+    id: string(symbol.id, `${label}.id`), label: string(symbol.label, `${label}.label`), pulses,
+    ...(symbol.visual !== undefined ? { visual: readVisual(symbol.visual, `${label}.visual`) } : {}),
+  };
+}
+
+function readMechanism(raw: unknown, label: string): LockMechanism {
+  const mechanism = fields(raw, label);
+  switch (mechanism.type) {
+    case "code-lock": {
+      const code = string(mechanism.code, `${label}.code`);
+      if (!/^\d+$/.test(code)) throw new Error(`${label}.code must contain only digits`);
+      return { type: "code-lock", code };
+    }
+    case "key-lock":
+    case "item-socket":
+      return { type: mechanism.type };
+    case "visual-match": {
+      const choices = unique(bounded(strings(mechanism.choices, `${label}.choices`), 2, `${label}.choices`), `${label}.choices`);
+      const answer = string(mechanism.answer, `${label}.answer`);
+      if (!choices.includes(answer)) throw new Error(`${label}.answer must name a choice`);
+      return {
+        type: "visual-match", choices, answer,
+        ...(mechanism.requiresDetail !== undefined ? { requiresDetail: string(mechanism.requiresDetail, `${label}.requiresDetail`) } : {}),
+      };
+    }
+    case "overlay-align":
+      return readOverlay(mechanism, label);
+    case "symbol-sequence": {
+      const symbols = bounded(list(mechanism.symbols, `${label}.symbols`), 2, `${label}.symbols`).map((rawSymbol, index) => readSequenceSymbol(rawSymbol, `${label}.symbols[${index}]`));
+      unique(symbols.map(({ id }) => id), `${label} symbol IDs`);
+      unique(symbols.map(({ pulses }) => pulses), `${label} symbol pulses`);
+      const signal = bounded(strings(mechanism.signal, `${label}.signal`), 1, `${label}.signal`);
+      const answer = bounded(strings(mechanism.answer, `${label}.answer`), 1, `${label}.answer`);
+      if (signal.length !== answer.length || answer.some((id, index) => symbols.find((symbol) => symbol.id === id)?.pulses !== signal[index])) {
+        throw new Error(`${label}.answer must decode the signal using the declared symbols`);
+      }
+      return { type: "symbol-sequence", symbols, signal, answer };
+    }
+    case "ordered-sockets": {
+      const items = unique(bounded(strings(mechanism.items, `${label}.items`), 2, `${label}.items`), `${label}.items`);
+      const answer = unique(bounded(strings(mechanism.answer, `${label}.answer`), 2, `${label}.answer`), `${label}.answer`);
+      if (answer.some((id) => !items.includes(id))) throw new Error(`${label}.answer must use allowed items`);
+      return { type: "ordered-sockets", items, answer };
+    }
+    default:
+      throw new Error(`${label}.type has an unknown mechanism`);
+  }
+}
+
+export function readLock(raw: unknown, label: string): Lock {
+  const logic = fields(raw, label);
+  return {
+    kind: "lock",
+    id: string(logic.id, `${label}.id`),
+    starting: boolean(logic.starting, `${label}.starting`),
+    requiredClues: strings(logic.requiredClues, `${label}.requiredClues`),
+    mechanism: readMechanism(logic.mechanism, `${label}.mechanism`),
+    ...(logic.requiresSolved !== undefined ? { requiresSolved: unique(strings(logic.requiresSolved, `${label}.requiresSolved`), `${label}.requiresSolved`) } : {}),
+    reveals: logic.reveals === undefined ? undefined : string(logic.reveals, `${label}.reveals`),
+    ...(logic.records !== undefined ? { records: unique(strings(logic.records, `${label}.records`), `${label}.records`) } : {}),
+    completesRoom: logic.completesRoom === undefined ? false : boolean(logic.completesRoom, `${label}.completesRoom`),
+  };
+}
+
+function readLogic(raw: unknown, type: ObjectType, label: string, visual?: VisualClue): RoomObject["logic"] {
   if (raw === undefined) return;
   const logic = fields(raw, label);
   if (type === "document" || type === "surface-marking") {
     return {
       kind: "clue",
       starting: boolean(logic.starting, `${label}.starting`),
-      content: string(logic.content, `${label}.content`),
+      content: string(logic.content ?? visual?.label, `${label}.content`),
     };
   }
   if (type === "key") {
@@ -104,26 +319,7 @@ function readLogic(raw: unknown, type: ObjectType, label: string): RoomObject["l
       : { kind: "key", insideObjectId: string(logic.insideObjectId, `${label}.insideObjectId`) };
   }
   if (type === "puzzle-piece") throw new Error(`${label} is unsupported on a puzzle piece`);
-  const mechanism = fields(logic.mechanism, `${label}.mechanism`);
-  let parsedMechanism: Lock["mechanism"];
-  if (mechanism.type === "code-lock") {
-    const code = string(mechanism.code, `${label}.mechanism.code`);
-    if (!/^\d+$/.test(code)) throw new Error(`${label}.mechanism.code must contain only digits`);
-    parsedMechanism = { type: "code-lock", code };
-  } else if (mechanism.type === "key-lock" || mechanism.type === "item-socket") {
-    parsedMechanism = { type: mechanism.type };
-  } else {
-    throw new Error(`${label}.mechanism.type must be code-lock, key-lock, or item-socket`);
-  }
-  return {
-    kind: "lock",
-    id: string(logic.id, `${label}.id`),
-    starting: boolean(logic.starting, `${label}.starting`),
-    requiredClues: list(logic.requiredClues, `${label}.requiredClues`).map((id) => string(id, "clue ID")),
-    mechanism: parsedMechanism,
-    reveals: logic.reveals === undefined ? undefined : string(logic.reveals, `${label}.reveals`),
-    completesRoom: logic.completesRoom === undefined ? false : boolean(logic.completesRoom, `${label}.completesRoom`),
-  };
+  return readLock(logic, label);
 }
 
 function readObject(raw: unknown, catalog: ObjectCatalog): RoomObject {
@@ -145,7 +341,7 @@ function readObject(raw: unknown, catalog: ObjectCatalog): RoomObject {
     rawLogic = {
       id: lock.id ?? `open-${id}`, starting: lock.starting ?? true, requiredClues: lock.clues,
       mechanism: { type: preset.type, ...(preset.type === "code-lock" ? { code: lock.code } : {}) },
-      reveals: lock.reveals, completesRoom: lock.completesRoom,
+      reveals: lock.reveals, completesRoom: lock.completesRoom, requiresSolved: lock.requiresSolved, records: lock.records,
     };
   }
   const object: RoomObject = {
@@ -153,8 +349,9 @@ function readObject(raw: unknown, catalog: ObjectCatalog): RoomObject {
     type,
     position: [0, 0, 0], rotation: [0, 0, 0],
     canBePickedUp: item.canBePickedUp === undefined ? template?.canBePickedUp : boolean(item.canBePickedUp, `${id}.canBePickedUp`),
-    logic: readLogic(rawLogic, type, `${id}.logic`),
+    ...readRoomObjectClues(item, id),
   };
+  object.logic = readLogic(rawLogic, type, `${id}.logic`, object.visual);
   if (template) object.template = template.id;
   if (template || item.appearance !== undefined) object.appearance = readAppearance(item.appearance, template?.appearance ?? getDefaultAppearance(type), type, `${id}.appearance`);
   if (item.insideObjectId !== undefined) object.insideObjectId = string(item.insideObjectId, `${id}.insideObjectId`);
@@ -258,22 +455,43 @@ function resolveLocations(rawObjects: unknown[], objects: RoomObject[], size: Ro
   }
 }
 
-function validateReferences(room: RoomDefinition): void {
+export function isCollectible(object: RoomObject): boolean {
+  return object.canBePickedUp ?? (object.type === "key" || object.type === "puzzle-piece");
+}
+
+export function validateReferences(room: RoomDefinition): void {
   const objects = new Map<string, RoomObject>();
-  const puzzleIds = new Set<string>();
+  const locks = new Map<string, Lock>();
   for (const object of room.objects) {
     if (objects.has(object.id)) throw new Error(`duplicate object ID ${object.id}`);
     objects.set(object.id, object);
     if (object.logic?.kind === "lock") {
-      if (puzzleIds.has(object.logic.id)) throw new Error(`duplicate puzzle ID ${object.logic.id}`);
-      puzzleIds.add(object.logic.id);
+      if (locks.has(object.logic.id)) throw new Error(`duplicate puzzle ID ${object.logic.id}`);
+      locks.set(object.logic.id, object.logic);
     }
   }
-  for (const puzzleId of puzzleIds) {
+  for (const puzzleId of locks.keys()) {
     if (objects.has(puzzleId)) throw new Error(`puzzle ID ${puzzleId} is also an object ID`);
   }
+  const checkedPuzzles = new Set<string>();
+  const checkingPuzzles = new Set<string>();
+  function checkPrerequisites(id: string): void {
+    if (checkedPuzzles.has(id)) return;
+    if (checkingPuzzles.has(id)) throw new Error(`requiresSolved cycle at ${id}`);
+    const lock = locks.get(id);
+    if (!lock) throw new Error(`requiresSolved references unknown puzzle ${id}`);
+    checkingPuzzles.add(id);
+    for (const prerequisite of lock.requiresSolved ?? []) checkPrerequisites(prerequisite);
+    checkingPuzzles.delete(id);
+    checkedPuzzles.add(id);
+  }
+  for (const id of locks.keys()) checkPrerequisites(id);
   const assignedKeys = new Set<string>();
   const assignedPieces = new Set<string>();
+  function assignPiece(id: string): void {
+    if (assignedPieces.has(id)) throw new Error(`item ${id} belongs to more than one installation mechanism`);
+    assignedPieces.add(id);
+  }
   // Explicit containment may be authored independently of location anchors.
   for (const object of room.objects) {
     const visited = new Set<string>([object.id]);
@@ -288,6 +506,9 @@ function validateReferences(room: RoomDefinition): void {
   }
   for (const object of room.objects) {
     const logic = object.logic;
+    if (object.tool && (object.type !== "prop" || !isCollectible(object))) {
+      throw new Error(`${object.id}.tool requires a collectible prop`);
+    }
     if (object.insideObjectId !== undefined && objects.get(object.insideObjectId)?.logic?.kind !== "lock") {
       throw new Error(`${object.id} must be inside an object that opens`);
     }
@@ -311,17 +532,41 @@ function validateReferences(room: RoomDefinition): void {
       }
       if (assignedKeys.has(keyId)) throw new Error(`key ${keyId} belongs to more than one lock`);
       assignedKeys.add(keyId);
-    } else {
+    } else if (mechanism.type === "item-socket") {
       const [pieceId] = requiredClues;
       const piece = objects.get(pieceId);
-      if (requiredClues.length !== 1 || piece?.type !== "puzzle-piece" || piece.canBePickedUp === false) {
+      if (requiredClues.length !== 1 || piece?.type !== "puzzle-piece" || !isCollectible(piece)) {
         throw new Error(`${logic.id} must reference exactly one collectible puzzle piece`);
       }
-      if (assignedPieces.has(pieceId)) throw new Error(`puzzle piece ${pieceId} belongs to more than one socket`);
-      assignedPieces.add(pieceId);
+      assignPiece(pieceId);
+    } else if (mechanism.type === "visual-match") {
+      for (const id of mechanism.choices) {
+        if (!objects.get(id)?.visual) throw new Error(`${logic.id} choice ${id} must be a visual clue object`);
+      }
+      if (mechanism.requiresDetail && !objects.get(mechanism.requiresDetail)?.detail) {
+        throw new Error(`${logic.id} requiresDetail must reference an object with detail artwork`);
+      }
+    } else if (mechanism.type === "overlay-align") {
+      const item = objects.get(mechanism.itemId);
+      if (!item || !isCollectible(item) || item.type === "key" || item.logic?.kind === "lock") {
+        throw new Error(`${logic.id}.itemId must reference a collectible overlay item`);
+      }
+      assignPiece(mechanism.itemId);
+    } else if (mechanism.type === "ordered-sockets") {
+      for (const id of mechanism.items) {
+        const item = objects.get(id);
+        if (item?.type !== "puzzle-piece" || !isCollectible(item)) {
+          throw new Error(`${logic.id} socket item ${id} must be a collectible puzzle piece`);
+        }
+        assignPiece(id);
+      }
     }
-    if (reveals && !puzzleIds.has(reveals) && objects.get(reveals)?.logic?.kind !== "clue") {
+    if (reveals && !locks.has(reveals) && objects.get(reveals)?.logic?.kind !== "clue") {
       throw new Error(`${logic.id} reveals an unknown puzzle or clue ${reveals}`);
+    }
+    for (const id of logic.records ?? []) {
+      const clue = objects.get(id);
+      if (!clue?.visual && clue?.logic?.kind !== "clue") throw new Error(`${logic.id} records an unknown clue ${id}`);
     }
   }
 }
@@ -348,7 +593,7 @@ export function readRoom(raw: unknown, catalog: ObjectCatalog = DEFAULT_CATALOG)
   const rawObjects = list(data.objects, "objects");
   const objects = rawObjects.map((item) => readObject(item, catalog));
   resolveLocations(rawObjects, objects, size, catalog);
-  const room: RoomDefinition = { id, size, spawns, objects };
+  const room: RoomDefinition = { id, size, spawns, objects, ...readRoomMetadata(data) };
   if (data.durationSeconds !== undefined) {
     const duration = dimension(data.durationSeconds, "durationSeconds");
     if (!Number.isSafeInteger(duration) || !Number.isSafeInteger(Date.now() + duration * 1000)) {

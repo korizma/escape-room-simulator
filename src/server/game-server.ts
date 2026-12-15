@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
-import { loadRooms } from "./rooms.js";
+import { isRoomVisualSource, loadRooms, roomInfo } from "./rooms.js";
 import { Sessions } from "./sessions.js";
 import type { Peer } from "./sessions.js";
 import { SessionStore } from "./storage.js";
@@ -33,7 +33,7 @@ export function createGameServer({ database, rooms: roomDirectory }: ServerOptio
     ["/catalog/room-format.md", ["docs/room-format.md", "text/plain; charset=utf-8"]],
     ["/catalog/archive.json", ["catalog/archive.json", "application/json; charset=utf-8"]],
   ]);
-  const roomList = JSON.stringify({ rooms: [...rooms.values()].map(({ id, size, durationSeconds }) => ({ id, size, durationSeconds })) });
+  const roomList = JSON.stringify({ rooms: [...rooms.values()].map(roomInfo) });
   const server = createServer((request, response) => {
     const path = request.url?.split("?", 1)[0] ?? "";
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -48,16 +48,22 @@ export function createGameServer({ database, rooms: roomDirectory }: ServerOptio
       response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(roomList);
       return;
     }
-    const file = staticFiles.get(path);
+    const imageType = path.endsWith(".svg") ? "image/svg+xml" : path.endsWith(".png") ? "image/png"
+      : path.endsWith(".webp") ? "image/webp" : "image/jpeg";
+    const file = staticFiles.get(path) ?? (isRoomVisualSource(path) ? [`public${path}`, imageType] : undefined);
     if (!file) {
       response.writeHead(404).end("Not found");
       return;
     }
     const [location, mime] = file;
     void assets.serve(request, response, resolve(projectRoot, location), mime).catch((error: unknown) => {
-      console.error(error);
       if (response.destroyed) return;
       for (const header of response.getHeaderNames()) response.removeHeader(header);
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+        response.writeHead(404).end("Not found");
+        return;
+      }
+      console.error(error);
       response.writeHead(500).end("Could not load the game. Run npm run build first.");
     });
   });

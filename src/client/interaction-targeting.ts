@@ -86,7 +86,7 @@ export class InteractionTargeting {
       if (bounds.distanceToPoint(this.aim.ray.origin) <= INTERACTION_RANGE) this.nearby.push(mesh);
     }
     const direct = this.firstHit(this.aim, objects);
-    if (direct && inRange(direct, feet) && (direct.canBePickedUp || direct.type === "document" ||
+    if (direct && inRange(direct, feet) && (direct.canBePickedUp || direct.visual || direct.hasDetail || direct.type === "document" ||
         direct.type === "surface-marking" || (direct.lock && !direct.open))) return direct;
 
     const { origin, direction } = this.aim.ray;

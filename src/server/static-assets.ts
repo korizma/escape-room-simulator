@@ -50,7 +50,7 @@ export class StaticAssets {
       version = { signature, modified: info.mtime.toUTCString(), size: info.size, encoded: new Map(), lengths: new Map([["identity", info.size]]) };
       this.versions.set(filename, version);
     }
-    const compressible = /^(?:text\/|application\/json)/.test(mime);
+    const compressible = /^(?:text\/|application\/json|image\/svg\+xml)/.test(mime);
     const encoding = encodingFor(request.headers["accept-encoding"], compressible);
     response.setHeader("Vary", "Accept-Encoding");
     response.setHeader("Cache-Control", "public, no-cache");
