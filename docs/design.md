@@ -24,12 +24,12 @@ Use off-white as the primary UI color, with warm dark backgrounds and muted bras
 | Element | Appearance |
 | --- | --- |
 | Floor, walls, and ceiling | Flat surfaces generated from the room dimensions |
-| Prop | Plain box |
+| Prop | Walnut stand or inset cabinet with brass fittings |
 | Key | Small brass-colored ring with a short stem |
-| Note | Off-white rectangle with dark text |
+| Note | Off-white paper with dark text; fixed notices have walnut frames |
 | Surface marking | Off-white text or symbols on a wall, floor, or ceiling |
 | Code lock | Small keypad with an off-white digit display |
-| Exit door | Dark walnut rectangle in a wall |
+| Exit door | Paneled walnut door with brass hardware |
 
 At zero rotation, an object's front faces positive Z.
 
@@ -48,6 +48,14 @@ The server loads local room JSON files and validates the dimensions, spawn point
 ### Loading screen
 
 Show a plain espresso screen with one centered off-white label, **Loading…**, while the browser joins the session, applies the snapshot, and builds the scene. Replace the label with an off-white **Enter room** button when that player's scene is ready. The click activates first-person controls. Reuse the screen during reconnects and show **Retry** if the connection fails.
+
+### Reusable object catalog
+
+Room authors reference object templates for appearance, dimensions, collision, pickup defaults, and named placement anchors. Separate lock presets reuse numeric keypads, keyholes, and item sockets on cabinets, safes, and doors. Room instances supply clue content, answers, and puzzle connections.
+
+The [first catalog](ui/object-catalog/README.md) follows the existing archive palette and includes paper clues, wall notices, markings, keys, puzzle tiles, cabinets, safes, doors, and plain props. Its visual reference sheet guides lightweight procedural models. JSON catalog files can extend templates to create variations without changing the renderer. New models and interaction mechanics require code.
+
+Resolve templates and placement anchors before saving the room definition in a session, so catalog edits apply to new sessions while existing sessions preserve their appearance and logic. The original room format remains supported. See [the authoring format](room-format.md) for template IDs, placement anchors, and customization examples.
 
 ### Materials and textures
 

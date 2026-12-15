@@ -5,8 +5,10 @@
   "type": "module",
   "engines": { "node": ">=22.13.0" },
   "scripts": {
-    "build": "esbuild src/server/main.ts --bundle --packages=external --platform=node --target=node22 --format=esm --outfile=dist/server/main.js && esbuild src/client/main.ts --bundle --format=esm --outfile=dist/browser/main.js",
+    "build": "esbuild src/server/main.ts --bundle --packages=external --platform=node --target=node22 --format=esm --outfile=dist/server/main.js && esbuild src/client/main.ts --bundle --format=esm --minify --sourcemap --outfile=dist/browser/main.js",
+    "build:dev": "esbuild src/server/main.ts --bundle --packages=external --platform=node --target=node22 --format=esm --sourcemap --outfile=dist/server/main.js && esbuild src/client/main.ts --bundle --format=esm --sourcemap --outfile=dist/browser/main.js",
     "check": "tsc --noEmit",
+    "test": "esbuild tests/*.test.ts --bundle --packages=external --platform=node --target=node22 --format=esm --outdir=dist/tests && node --test dist/tests/*.test.js",
     "start": "node dist/server/main.js"
   },
   "dependencies": {

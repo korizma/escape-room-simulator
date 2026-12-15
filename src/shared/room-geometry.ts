@@ -1,5 +1,6 @@
-import type { Vec3 } from "./protocol.js";
+import { getDefaultAppearance } from "./object-catalog.js";
 
-export const PROP_SIZE: Vec3 = [0.8, 0.75, 0.8];
-export const SAFE_SIZE: Vec3 = [0.95, 0.91, 0.78];
-export const DOOR_SIZE: Vec3 = [1, 2.08, 0.14];
+// Compatibility exports; the catalog owns all default object dimensions.
+export const PROP_SIZE = getDefaultAppearance("prop").size;
+export const SAFE_SIZE = getDefaultAppearance("safe").size;
+export const DOOR_SIZE = getDefaultAppearance("door").size;

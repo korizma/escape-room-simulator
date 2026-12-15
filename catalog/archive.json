@@ -1,0 +1,11 @@
+{
+  "objects": [
+    {
+      "id": "archive-cabinet",
+      "extends": "wooden-cabinet",
+      "appearance": {
+        "colors": { "body": "#392b25", "panel": "#594437", "detail": "#c79d58" }
+      }
+    }
+  ]
+}

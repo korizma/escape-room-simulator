@@ -9,8 +9,7 @@
     "objects": [
       {
         "id": "safe-code-note",
-        "type": "document",
-        "canBePickedUp": true,
+        "template": "loose-note",
         "location": { "position": [2, 0.01, 2], "rotation": [-90, 0, 0] },
         "logic": {
           "starting": true,
@@ -19,50 +18,48 @@
       },
       {
         "id": "safe",
-        "type": "safe",
+        "template": "small-metal-safe",
         "location": { "position": [5, 0, 4], "rotation": [0, 180, 0] },
-        "logic": {
+        "lock": {
           "id": "open-safe",
+          "template": "numeric-keypad",
+          "code": "0427",
+          "clues": ["safe-code-note"],
           "starting": true,
-          "requiredClues": ["safe-code-note"],
-          "mechanism": { "type": "code-lock", "code": "0427" },
           "reveals": "open-exit"
         }
       },
       {
         "id": "exit-key",
-        "type": "key",
-        "location": { "position": [5, 0.4, 4] },
-        "logic": {
-          "insideObjectId": "safe"
-        }
+        "template": "brass-key",
+        "location": { "on": "safe", "anchor": "interior" }
       },
       {
         "id": "exit-door",
-        "type": "door",
+        "template": "wooden-door",
         "location": { "position": [8, 0, 3], "rotation": [0, -90, 0] },
-        "logic": {
+        "lock": {
           "id": "open-exit",
+          "template": "keyhole",
+          "clues": ["exit-key"],
           "starting": false,
-          "requiredClues": ["exit-key"],
-          "mechanism": { "type": "key-lock" },
           "completesRoom": true
         }
       },
       {
         "id": "brass-tile",
-        "type": "puzzle-piece",
+        "template": "puzzle-tile",
         "location": { "position": [2.45, 0.02, 2], "rotation": [-90, 0, 0] }
       },
       {
         "id": "tile-cabinet",
-        "type": "prop",
+        "template": "wooden-cabinet",
         "location": { "position": [0.6, 0, 4.5], "rotation": [0, 90, 0] },
-        "logic": {
+        "lock": {
           "id": "open-tile-cabinet",
-          "starting": true,
-          "requiredClues": ["brass-tile"],
-          "mechanism": { "type": "item-socket" }
+          "template": "item-socket",
+          "clues": ["brass-tile"],
+          "starting": true
         }
       }
     ]

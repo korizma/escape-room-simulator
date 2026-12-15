@@ -33,11 +33,59 @@ export class InteractionTargeting {
   private readonly aim = new THREE.Raycaster(undefined, undefined, 0, INTERACTION_RANGE);
   private readonly sight = new THREE.Raycaster(undefined, undefined, 0, INTERACTION_RANGE);
   private readonly direction = new THREE.Vector3();
+  private readonly hits: THREE.Intersection[] = [];
+  private readonly nearby: THREE.Object3D[] = [];
+  private readonly bounds = new Map<THREE.Object3D, THREE.Box3>();
+  private readonly cameraMatrix = new THREE.Matrix4();
+  private readonly projectionMatrix = new THREE.Matrix4();
+  private readonly cachedFeet = new THREE.Vector3();
+  private cachedObjects: ObjectMeshes | undefined;
+  private cachedShell: THREE.Group | undefined;
+  private cachedSize = -1;
+  private cached = false;
+  private result: ObjectView | undefined;
+
+  invalidate() {
+    this.cached = false;
+    this.bounds.clear();
+  }
+
+  private firstHit(ray: THREE.Raycaster, objects: ObjectMeshes) {
+    this.hits.length = 0;
+    ray.intersectObjects(this.nearby, true, this.hits);
+    return objectAt(this.hits[0], objects);
+  }
 
   find(camera: THREE.Camera, feet: THREE.Vector3, shell: THREE.Group, objects: ObjectMeshes): ObjectView | undefined {
-    const occluders = [shell, ...objects.keys()];
+    if (this.cached && this.cachedObjects === objects && this.cachedShell === shell &&
+        this.cachedSize === objects.size && this.cameraMatrix.equals(camera.matrixWorld) &&
+        this.projectionMatrix.equals(camera.projectionMatrix) && this.cachedFeet.equals(feet)) return this.result;
+    if (this.cachedObjects !== objects || this.cachedShell !== shell || this.cachedSize !== objects.size) this.bounds.clear();
+    this.cachedObjects = objects;
+    this.cachedShell = shell;
+    this.cachedSize = objects.size;
+    this.cameraMatrix.copy(camera.matrixWorld);
+    this.projectionMatrix.copy(camera.projectionMatrix);
+    this.cachedFeet.copy(feet);
+    this.result = this.findUncached(camera, feet, shell, objects);
+    this.cached = true;
+    return this.result;
+  }
+
+  private findUncached(camera: THREE.Camera, feet: THREE.Vector3, shell: THREE.Group, objects: ObjectMeshes): ObjectView | undefined {
     this.aim.setFromCamera(this.center, camera);
-    const direct = objectAt(this.aim.intersectObjects(occluders, true)[0], objects);
+    this.nearby.length = 0;
+    this.nearby.push(shell);
+    for (const mesh of objects.keys()) {
+      let bounds = this.bounds.get(mesh);
+      if (!bounds) {
+        bounds = new THREE.Box3().setFromObject(mesh);
+        this.bounds.set(mesh, bounds);
+      }
+      // Bounds, rather than object origins, retain large nearby occluders.
+      if (bounds.distanceToPoint(this.aim.ray.origin) <= INTERACTION_RANGE) this.nearby.push(mesh);
+    }
+    const direct = this.firstHit(this.aim, objects);
     if (direct && inRange(direct, feet) && (direct.canBePickedUp || direct.type === "document" ||
         direct.type === "surface-marking" || (direct.lock && !direct.open))) return direct;
 
@@ -56,7 +104,7 @@ export class InteractionTargeting {
         const alignment = direction.dot(this.direction);
         if (alignment <= bestAlignment) continue;
         this.sight.set(origin, this.direction);
-        const visible = objectAt(this.sight.intersectObjects(occluders, true)[0], objects);
+        const visible = this.firstHit(this.sight, objects);
         if (visible === view) {
           nearest = view;
           bestAlignment = alignment;

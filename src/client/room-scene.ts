@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { PLAYER_RADIUS } from "../shared/protocol.js";
 import type { ObjectView, PlayerView, RoomInfo, Vec3 } from "../shared/protocol.js";
 import { InteractionTargeting } from "./interaction-targeting.js";
-import { createMaterials, createObjectMesh, createRoomShell, DOOR_SIZE, makeNameLabel, PROP_SIZE, SAFE_SIZE } from "./room-meshes.js";
+import { createMaterials, createObjectMesh, createRoomShell, disposeMaterialTextures, makeNameLabel, releaseObjectTexture, updateObjectMesh } from "./room-meshes.js";
+import { getObjectSize, isSolidObject } from "../shared/object-catalog.js";
 
 interface SceneHandlers {
   move: (position: Vec3, yaw: number) => void;
@@ -18,6 +19,7 @@ interface SceneHandlers {
 interface RoomObject {
   view: ObjectView;
   signature: string;
+  visualSignature: string;
   mesh: THREE.Group;
 }
 
@@ -40,6 +42,11 @@ const EYE_HEIGHT = 1.58;
 const WALK_SPEED = 2.25;
 const MOVE_INTERVAL = 65;
 const movementKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]);
+
+function visualSignature(view: ObjectView) {
+  return JSON.stringify([view.type, view.template, view.appearance, view.text,
+    view.lock && [view.lock.type, view.lock.mount, view.lock.digits]]);
+}
 
 export class RoomScene {
   private readonly scene = new THREE.Scene();
@@ -67,6 +74,10 @@ export class RoomScene {
   private previousFrame = 0;
   private frameId = 0;
   private enabled = false;
+  private dirty = true;
+  private inspectionDirty = true;
+  private rendering = false;
+  private disposed = false;
   private pointerLocked = false;
   private highlighted: RoomObject | undefined;
   private heldItem: HeldItem | undefined;
@@ -103,7 +114,7 @@ export class RoomScene {
     this.inventoryHudObserver.observe(this.inventoryHud);
     this.updateCamera();
     this.bindInput();
-    this.frameId = requestAnimationFrame(this.render);
+    this.requestRender();
   }
 
   updateObjects(views: ObjectView[]) {
@@ -113,14 +124,30 @@ export class RoomScene {
     }
     for (const view of views) {
       const signature = JSON.stringify(view);
-      if (this.objects.get(view.id)?.signature === signature) continue;
-      this.removeObject(view.id);
-      const mesh = createObjectMesh(view, this.materials);
-      this.scene.add(mesh);
-      mesh.updateMatrixWorld(true);
-      this.pickable.set(mesh, view);
-      this.objects.set(view.id, { view, signature, mesh });
+      const existing = this.objects.get(view.id);
+      if (existing?.signature === signature) continue;
+      const visual = visualSignature(view);
+      if (existing && existing.visualSignature === visual) {
+        existing.view = view;
+        existing.signature = signature;
+        existing.mesh.position.set(...view.position);
+        const [x, y, z] = view.rotation.map(THREE.MathUtils.degToRad);
+        existing.mesh.rotation.set(x, y, z, "ZYX");
+        updateObjectMesh(existing.mesh, view, this.materials);
+        existing.mesh.updateMatrixWorld(true);
+        this.pickable.set(existing.mesh, view);
+      } else {
+        this.removeObject(view.id);
+        const mesh = createObjectMesh(view, this.materials);
+        this.scene.add(mesh);
+        mesh.updateMatrixWorld(true);
+        this.pickable.set(mesh, view);
+        this.objects.set(view.id, { view, signature, visualSignature: visual, mesh });
+      }
+      this.targeting.invalidate();
     }
+    // Inventory and availability changes can alter a prompt without changing its target.
+    this.requestRender();
   }
 
   setHeldItem(item: ObjectView | undefined) {
@@ -128,6 +155,7 @@ export class RoomScene {
     if (this.heldItem?.signature === signature) return;
     if (this.heldItem) this.disposeMesh(this.heldItem.mesh);
     this.heldItem = undefined;
+    this.requestRender();
     if (!item || signature === undefined) return;
 
     const mesh = createObjectMesh(item, this.materials);
@@ -176,6 +204,7 @@ export class RoomScene {
   }
 
   updatePlayers(views: PlayerView[]) {
+    this.requestRender();
     const remaining = new Set(views.map((view) => view.id));
     for (const id of this.players.keys()) {
       if (!remaining.has(id)) this.removePlayer(id);
@@ -212,6 +241,7 @@ export class RoomScene {
 
   disable() {
     this.enabled = false;
+    this.requestRender();
     this.pointerLocked = false;
     this.keys.clear();
     this.drag = undefined;
@@ -232,6 +262,7 @@ export class RoomScene {
   }
 
   dispose() {
+    this.disposed = true;
     this.disable();
     this.events.abort();
     this.inventoryHudObserver.disconnect();
@@ -241,6 +272,7 @@ export class RoomScene {
     for (const id of this.players.keys()) this.removePlayer(id);
     this.setHeldItem(undefined);
     this.disposeMesh(this.shell);
+    disposeMaterialTextures(this.materials);
     for (const material of Object.values(this.materials)) material.dispose();
     this.inspectionRenderer?.dispose();
     this.inspectionRenderer?.domElement.remove();
@@ -268,6 +300,7 @@ export class RoomScene {
     if (object === this.highlighted) this.highlight(undefined);
     this.pickable.delete(object.mesh);
     this.objects.delete(id);
+    this.targeting.invalidate();
     this.disposeMesh(object.mesh);
   }
 
@@ -285,34 +318,41 @@ export class RoomScene {
     this.setHighlightMaterial(this.highlighted, false);
     this.setHighlightMaterial(next, true);
     this.highlighted = next;
+    this.requestRender(false);
   }
 
   private setHighlightMaterial(object: RoomObject | undefined, active: boolean) {
     if (!object) return;
-    const { key, highlightedKey, paper, highlightedPaper } = this.materials;
-    const [normal, selected] = object.view.type === "document" ? [paper, highlightedPaper] : [key, highlightedKey];
-    const from = active ? normal : selected;
     object.mesh.traverse((mesh) => {
-      if (mesh instanceof THREE.Mesh && mesh.material === from) mesh.material = active ? selected : normal;
+      if (!(mesh instanceof THREE.Mesh)) return;
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+        // Each catalog object owns its materials, preserving its colors on highlight.
+        material.emissive.setHex(active ? 0xe6aa61 : 0);
+        material.emissiveIntensity = active ? 0.18 : 0;
+      }
     });
   }
 
   private disposeMesh(mesh: THREE.Group) {
     const shared = new Set<THREE.Material>(Object.values(this.materials));
+    const owned = new Set<THREE.Material>(mesh.userData.ownedMaterials ?? []);
+    const geometries = new Set<THREE.BufferGeometry>();
     mesh.removeFromParent();
     mesh.traverse((node) => {
       if (node instanceof THREE.Mesh) {
-        node.geometry.dispose();
-        for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
-          if (shared.has(material)) continue;
-          if (material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
-          material.dispose();
-        }
+        geometries.add(node.geometry);
+        for (const material of Array.isArray(node.material) ? node.material : [node.material]) owned.add(material);
       } else if (node instanceof THREE.Sprite) {
-        node.material.map?.dispose();
-        node.material.dispose();
+        owned.add(node.material);
       }
     });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of owned) {
+      if (shared.has(material)) continue;
+      if (material instanceof THREE.MeshBasicMaterial || material instanceof THREE.MeshStandardMaterial || material instanceof THREE.SpriteMaterial) material.map && releaseObjectTexture(material.map);
+      material.dispose();
+    }
   }
 
   private bindInput() {
@@ -320,6 +360,13 @@ export class RoomScene {
     const options = { signal: this.events.signal };
     window.addEventListener("resize", this.resize, options);
     window.addEventListener("blur", () => this.keys.clear(), options);
+    document.addEventListener("visibilitychange", () => {
+      cancelAnimationFrame(this.frameId);
+      this.frameId = 0;
+      this.previousFrame = 0;
+      if (document.hidden) this.keys.clear();
+      else this.requestRender();
+    }, options);
     document.addEventListener("pointerlockchange", () => {
       const wasLocked = this.pointerLocked;
       this.pointerLocked = document.pointerLockElement === canvas;
@@ -337,6 +384,7 @@ export class RoomScene {
       if (movementKeys.has(event.code)) {
         event.preventDefault();
         this.keys.add(event.code);
+        this.requestRender(false);
       } else if (event.code === "KeyE" && !event.repeat) {
         event.preventDefault();
         this.handlers.interact();
@@ -408,6 +456,7 @@ export class RoomScene {
     const roomHeight = Math.max(1, this.viewport.clientHeight);
     this.camera.aspect = roomWidth / roomHeight;
     this.camera.updateProjectionMatrix();
+    this.targeting.invalidate();
     this.renderer.setSize(roomWidth, roomHeight, false);
 
     const container = this.inspection ?? this.viewport;
@@ -431,6 +480,7 @@ export class RoomScene {
   }
 
   private positionHeldItem() {
+    this.requestRender();
     if (!this.heldItem) return;
     const { mesh, center, size, type } = this.heldItem;
     const { right, bottom } = this.heldCamera;
@@ -476,6 +526,7 @@ export class RoomScene {
       this.camera.position.z + Math.cos(this.yaw) * horizontal,
     );
     this.camera.updateMatrixWorld();
+    this.requestRender(false);
   }
 
   private walk(seconds: number) {
@@ -498,8 +549,8 @@ export class RoomScene {
     if (x < xMargin || x > this.room.size.width - xMargin || z < zMargin || z > this.room.size.depth - zMargin) return false;
 
     for (const { view } of this.objects.values()) {
-      const size = view.type === "prop" ? PROP_SIZE : view.type === "safe" ? SAFE_SIZE : view.type === "door" && !view.open ? DOOR_SIZE : undefined;
-      if (!size) continue;
+      if (!isSolidObject(view) || (view.type === "door" && view.open)) continue;
+      const size = getObjectSize(view);
       const [width, height, depth] = size;
       const [objectX, objectY, objectZ] = view.position;
       if (this.feet.y >= objectY + height || this.feet.y + EYE_HEIGHT <= objectY) continue;
@@ -515,7 +566,18 @@ export class RoomScene {
     return true;
   }
 
+  private requestRender(inspection = true) {
+    this.dirty = true;
+    if (inspection) this.inspectionDirty = true;
+    if (this.disposed || this.rendering || this.frameId || document.hidden) return;
+    this.previousFrame = 0;
+    this.frameId = requestAnimationFrame(this.render);
+  }
+
   private render = (time: number) => {
+    this.frameId = 0;
+    if (this.disposed || document.hidden) return;
+    this.rendering = true;
     const delta = this.previousFrame ? Math.min((time - this.previousFrame) / 1000, 0.05) : 0;
     this.previousFrame = time;
     if (this.enabled) {
@@ -528,27 +590,45 @@ export class RoomScene {
       }
     }
     const weight = 1 - Math.exp(-delta * 15);
+    let interpolating = false;
     for (const player of this.players.values()) {
-      player.mesh.position.lerp(player.position, weight);
       const difference = player.yaw - player.mesh.rotation.y;
-      player.mesh.rotation.y += Math.atan2(Math.sin(difference), Math.cos(difference)) * weight;
+      const angle = Math.atan2(Math.sin(difference), Math.cos(difference));
+      const moving = player.mesh.position.distanceToSquared(player.position) > 1e-10 || Math.abs(angle) > 1e-5;
+      if (!moving) continue;
+      player.mesh.position.lerp(player.position, weight);
+      player.mesh.rotation.y += angle * weight;
+      this.dirty = true;
+      interpolating = true;
+      if (player.mesh.position.distanceToSquared(player.position) <= 1e-10 && Math.abs(angle) * (1 - weight) <= 1e-5) {
+        player.mesh.position.copy(player.position);
+        player.mesh.rotation.y = player.yaw;
+      }
     }
     if (this.enabled) {
       const target = this.lookingAt();
       this.highlight(target);
       this.handlers.target(target);
     }
-    this.renderer.clear();
-    this.renderer.render(this.scene, this.camera);
-    if (this.inspection && this.inspectionRenderer) {
+    if (this.dirty) {
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+      if (!this.inspection && this.enabled && this.heldItem) {
+        // Keep nearby room geometry from clipping the model the player is holding.
+        this.renderer.clearDepth();
+        this.renderer.render(this.heldScene, this.heldCamera);
+      }
+      this.dirty = false;
+    }
+    if (this.inspectionDirty && this.inspection && this.inspectionRenderer) {
       this.inspectionRenderer.clear();
       this.inspectionRenderer.render(this.heldScene, this.heldCamera);
     }
-    if (!this.inspection && this.enabled && this.heldItem) {
-      // Keep nearby room geometry from clipping the model the player is holding.
-      this.renderer.clearDepth();
-      this.renderer.render(this.heldScene, this.heldCamera);
+    this.inspectionDirty = false;
+    this.rendering = false;
+    const pendingMove = this.enabled && (!this.feet.equals(this.lastSent) || this.yaw !== this.lastYaw);
+    if (interpolating || pendingMove || (this.enabled && this.keys.size > 0)) {
+      this.frameId = requestAnimationFrame(this.render);
     }
-    this.frameId = requestAnimationFrame(this.render);
   };
 }

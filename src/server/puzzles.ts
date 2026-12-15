@@ -1,6 +1,6 @@
-import { INTERACTION_RANGE, INVENTORY_SLOT_COUNT, PLAYER_RADIUS, PUZZLE_PIECE_SIZE } from "../shared/protocol.js";
-import type { ClientMessage, ObjectType, ObjectView, RoomStateView, Vec3 } from "../shared/protocol.js";
-import { DOOR_SIZE, PROP_SIZE, SAFE_SIZE } from "../shared/room-geometry.js";
+import { INTERACTION_RANGE, INVENTORY_SLOT_COUNT, PLAYER_RADIUS } from "../shared/protocol.js";
+import type { ClientMessage, ObjectView, RoomStateView, Vec3 } from "../shared/protocol.js";
+import { getObjectSize, isSolidObject } from "../shared/object-catalog.js";
 import type { Lock, RoomDefinition, RoomObject } from "./rooms.js";
 
 type ObjectPose = Pick<RoomObject, "position" | "rotation">;
@@ -37,6 +37,12 @@ export function startProgress(room: RoomDefinition): Progress {
 
 function visible(object: RoomObject, room: RoomDefinition, progress: Progress): boolean {
   if (progress.held.some(({ objectId }) => objectId === object.id)) return false;
+  const containerId = object.insideObjectId ?? (object.logic?.kind === "key" ? object.logic.insideObjectId : undefined);
+  if (containerId && !progress.dropped?.some(({ objectId }) => objectId === object.id)) {
+    const container = room.objects.find(({ id }) => id === containerId);
+    if (!container || container.logic?.kind !== "lock" || !progress.solved.includes(container.logic.id) ||
+        !visible(container, room, progress)) return false;
+  }
   if (object.logic?.kind === "clue") return progress.available.includes(object.id);
   if (object.type === "puzzle-piece") {
     return !room.objects.some(({ logic }) => logic?.kind === "lock" && logic.mechanism.type === "item-socket" &&
@@ -44,10 +50,7 @@ function visible(object: RoomObject, room: RoomDefinition, progress: Progress): 
   }
   if (object.type !== "key") return true;
   if (progress.usedKeys.includes(object.id)) return false;
-  if (object.logic?.kind !== "key") return true;
-  const containerId = object.logic.insideObjectId;
-  const container = room.objects.find(({ id }) => id === containerId);
-  return container?.logic?.kind === "lock" && progress.solved.includes(container.logic.id);
+  return true;
 }
 
 function canBePickedUp(object: RoomObject): boolean {
@@ -62,33 +65,50 @@ function viewObject(object: RoomObject, progress: Progress): ObjectView {
   const { id, type, logic } = object;
   const { position, rotation } = pose(object, progress);
   const view: ObjectView = { id, type, position, rotation, canBePickedUp: canBePickedUp(object) };
+  if (object.template) view.template = object.template;
+  if (object.appearance) view.appearance = object.appearance;
   if ((type === "document" || type === "surface-marking") && logic?.kind === "clue") view.text = logic.content;
   if (logic?.kind === "lock") {
     view.open = progress.solved.includes(logic.id);
     view.lock = { type: logic.mechanism.type, available: progress.available.includes(logic.id) };
+    if (object.lockMount) view.lock.mount = object.lockMount;
     if (logic.mechanism.type === "code-lock") view.lock.digits = logic.mechanism.code.length;
   }
   return view;
 }
 
-export function viewState(room: RoomDefinition, progress: Progress, playerId: string): RoomStateView {
+// Build the shared projection once for a progress broadcast. Keep this scoped to
+// the broadcast so mutable authored rooms and later progress never leave stale views.
+export function createStateViews(room: RoomDefinition, progress: Progress, now = Date.now()): (playerId: string) => RoomStateView {
+  let objectsById: Map<string, RoomObject> | undefined;
+  const objectById = (id: string) => {
+    objectsById ??= new Map(room.objects.map((object) => [object.id, object]));
+    return objectsById.get(id);
+  };
   const clues = progress.inspected.flatMap((objectId) => {
-    const logic = room.objects.find((object) => object.id === objectId)?.logic;
+    const logic = objectById(objectId)?.logic;
     return logic?.kind === "clue" ? [{ objectId, content: logic.content }] : [];
   });
-  const heldItems = progress.held.flatMap(({ objectId, playerId: holder }) => {
-    if (holder !== playerId) return [];
-    const object = room.objects.find(({ id }) => id === objectId);
-    return object ? [viewObject(object, progress)] : [];
-  });
-  return {
+  const heldByPlayer = new Map<string, ObjectView[]>();
+  for (const { objectId, playerId } of progress.held) {
+    const object = objectById(objectId);
+    if (!object) continue;
+    let items = heldByPlayer.get(playerId);
+    if (!items) heldByPlayer.set(playerId, items = []);
+    items.push(viewObject(object, progress));
+  }
+  const common = {
     objects: room.objects.filter((object) => visible(object, room, progress)).map((object) => viewObject(object, progress)),
-    heldItems,
     clues,
     complete: progress.complete,
-    remainingMs: progress.deadlineAt === undefined ? undefined : Math.max(0, progress.deadlineAt - Date.now()),
+    remainingMs: progress.deadlineAt === undefined ? undefined : Math.max(0, progress.deadlineAt - now),
     expired: progress.expired,
   };
+  return (playerId) => ({ ...common, heldItems: heldByPlayer.get(playerId) ?? [] });
+}
+
+export function viewState(room: RoomDefinition, progress: Progress, playerId: string): RoomStateView {
+  return createStateViews(room, progress)(playerId);
 }
 
 function discover(progress: Progress, objectId: string): Progress {
@@ -103,13 +123,17 @@ function solve(progress: Progress, lock: Lock): Progress {
   return { ...progress, available, solved: [...progress.solved, lock.id], complete: lock.completesRoom };
 }
 
-const solidSizes: Partial<Record<ObjectType, Vec3>> = { prop: PROP_SIZE, safe: SAFE_SIZE, door: DOOR_SIZE };
 const looseItemRadius = 0.23;
-const looseItemFloorOffsets: Partial<Record<ObjectType, number>> = {
-  document: 0.003,
-  key: 0.022,
-  "puzzle-piece": PUZZLE_PIECE_SIZE[2] / 2 + 0.001,
-};
+
+function floorOffset(object: RoomObject): number {
+  return isSolidObject(object) ? 0 : getObjectSize(object)[2] / 2 + 0.001;
+}
+
+function solidSize(object: RoomObject, progress: Progress): Vec3 | undefined {
+  if (!isSolidObject(object)) return;
+  if (object.type === "door" && object.logic?.kind === "lock" && progress.solved.includes(object.logic.id)) return;
+  return getObjectSize(object);
+}
 
 function blocksDrop(obstacle: ObjectPose, size: Vec3, from: Vec3, to: Vec3, radius: number): boolean {
   const [x, , z] = obstacle.position;
@@ -140,9 +164,10 @@ function blocksDrop(obstacle: ObjectPose, size: Vec3, from: Vec3, to: Vec3, radi
 }
 
 function dropPose(room: RoomDefinition, progress: Progress, object: RoomObject, from: Vec3, yaw: number): ObjectPose | undefined {
-  const size = solidSizes[object.type];
-  const radius = size ? Math.hypot(size[0], size[2]) / 2 : looseItemRadius;
-  const floorY = looseItemFloorOffsets[object.type] ?? 0;
+  const size = isSolidObject(object) ? getObjectSize(object) : undefined;
+  const dimensions = getObjectSize(object);
+  const radius = size ? Math.hypot(size[0], size[2]) / 2 : Math.max(looseItemRadius, Math.hypot(dimensions[0], dimensions[1]) / 2);
+  const floorY = floorOffset(object);
   const height = size?.[1] ?? Math.max(floorY * 2, 0.012);
   const { width, depth } = room.size;
   if (height > room.size.height) return;
@@ -158,11 +183,11 @@ function dropPose(room: RoomDefinition, progress: Progress, object: RoomObject, 
     const blocked = obstacles.some((other) => {
       const obstacle = pose(other, progress);
       const [ox, oy, oz] = obstacle.position;
-      const obstacleSize = solidSizes[other.type];
+      const obstacleSize = solidSize(other, progress);
       if (obstacleSize) {
         return oy < height && oy + obstacleSize[1] > 0 && blocksDrop(obstacle, obstacleSize, from, position, radius);
       }
-      return canBePickedUp(other) && oy <= height + (looseItemFloorOffsets[other.type] ?? 0) &&
+      return canBePickedUp(other) && oy <= height + floorOffset(other) &&
         Math.hypot(x - ox, z - oz) < radius + looseItemRadius;
     });
     if (!blocked) return { position, rotation: [size ? 0 : -90, yaw * 180 / Math.PI, 0] };

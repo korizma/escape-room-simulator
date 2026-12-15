@@ -1,3 +1,6 @@
+import type { ObjectAnchor, ObjectAppearance } from "./object-catalog.js";
+import { getDefaultAppearance } from "./object-catalog.js";
+
 export type Vec3 = [number, number, number];
 
 export interface RoomSize {
@@ -19,12 +22,14 @@ export type LockType = "code-lock" | "key-lock" | "item-socket";
 export interface ObjectView {
   id: string;
   type: ObjectType;
+  template?: string;
+  appearance?: ObjectAppearance;
   position: Vec3;
   rotation: Vec3;
   canBePickedUp: boolean;
   text?: string;
   open?: boolean;
-  lock?: { type: LockType; available: boolean; digits?: number };
+  lock?: { type: LockType; available: boolean; digits?: number; mount?: ObjectAnchor };
 }
 
 export interface RoomStateView {
@@ -47,7 +52,7 @@ export interface PlayerView {
 export const PLAYER_RADIUS = 0.24;
 export const INTERACTION_RANGE = 2.3;
 export const INVENTORY_SLOT_COUNT = 9;
-export const PUZZLE_PIECE_SIZE: Vec3 = [0.18, 0.15, 0.035];
+export const PUZZLE_PIECE_SIZE: Vec3 = getDefaultAppearance("puzzle-piece").size;
 
 export type ClientMessage =
   | { type: "create"; roomId: string; name: string }

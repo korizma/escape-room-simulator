@@ -1,6 +1,6 @@
 import { PLAYER_RADIUS } from "../shared/protocol.js";
 import type { ClientMessage, PlayerView, ServerMessage } from "../shared/protocol.js";
-import { interact, viewState } from "./puzzles.js";
+import { createStateViews, interact, viewState } from "./puzzles.js";
 import type { Progress } from "./puzzles.js";
 import type { RoomDefinition } from "./rooms.js";
 import type { Participant, SavedSession, SessionStore } from "./storage.js";
@@ -258,8 +258,9 @@ export class Sessions {
   private updateProgress(session: LiveSession, progress: Progress): void {
     this.store.save(session.code, progress);
     session.progress = progress;
+    const stateFor = createStateViews(session.room, progress);
     for (const { view, peer } of session.players.values()) {
-      peer.send({ type: "state", state: viewState(session.room, progress, view.id) });
+      peer.send({ type: "state", state: stateFor(view.id) });
     }
   }
 }
