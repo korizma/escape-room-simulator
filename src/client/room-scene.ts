@@ -48,6 +48,7 @@ export class RoomScene {
   private readonly heldScene = new THREE.Scene();
   private readonly heldCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 256);
   private readonly renderer: THREE.WebGLRenderer;
+  private inspectionRenderer: THREE.WebGLRenderer | undefined;
   private readonly shell: THREE.Group;
   private readonly materials = createMaterials();
   private readonly objects = new Map<string, RoomObject>();
@@ -59,6 +60,7 @@ export class RoomScene {
   private readonly keys = new Set<string>();
   private readonly events = new AbortController();
   private readonly inventoryHudObserver = new ResizeObserver(() => this.positionHeldItem());
+  private readonly inspectionObserver = new ResizeObserver(() => this.resize());
   private yaw: number;
   private pitch = 0;
   private lastYaw: number;
@@ -79,11 +81,7 @@ export class RoomScene {
     player: PlayerView,
     private readonly handlers: SceneHandlers,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setClearColor(0x211915);
-    this.renderer.autoClear = false;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer = this.createRenderer();
     this.renderer.domElement.setAttribute("aria-label", "First-person room view");
     this.viewport.append(this.renderer.domElement);
 
@@ -157,20 +155,24 @@ export class RoomScene {
 
   setInspection(container?: HTMLElement) {
     if (this.inspection === container) return;
+    this.inspectionObserver.disconnect();
     this.inspection = container;
     this.drag = undefined;
-    const canvas = this.renderer.domElement;
     if (container) {
+      if (!this.inspectionRenderer) {
+        this.inspectionRenderer = this.createRenderer(true);
+        this.bindCanvasInput(this.inspectionRenderer.domElement, true);
+      }
+      const canvas = this.inspectionRenderer.domElement;
       this.poseInspectedItem();
       container.append(canvas);
       canvas.tabIndex = 0;
-      canvas.setAttribute("aria-label", "Item model. Use arrow keys to rotate.");
+      canvas.setAttribute("aria-label", "Item model. Drag or use arrow keys to rotate. Space or Escape to close.");
       canvas.focus();
+      this.inspectionObserver.observe(container);
     } else {
       if (this.heldItem) this.poseHeldItem(this.heldItem.mesh, this.heldItem.type);
-      this.viewport.append(canvas);
-      canvas.removeAttribute("tabindex");
-      canvas.setAttribute("aria-label", "First-person room view");
+      this.inspectionRenderer?.domElement.remove();
     }
     this.resize();
   }
@@ -235,12 +237,15 @@ export class RoomScene {
     this.disable();
     this.events.abort();
     this.inventoryHudObserver.disconnect();
+    this.inspectionObserver.disconnect();
     cancelAnimationFrame(this.frameId);
     for (const id of this.objects.keys()) this.removeObject(id);
     for (const id of this.players.keys()) this.removePlayer(id);
     this.setHeldItem(undefined);
     this.disposeMesh(this.shell);
     for (const material of Object.values(this.materials)) material.dispose();
+    this.inspectionRenderer?.dispose();
+    this.inspectionRenderer?.domElement.remove();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -248,6 +253,15 @@ export class RoomScene {
   private clampSpawn(position: number, edge: number) {
     const margin = Math.min(PLAYER_RADIUS, edge / 2);
     return THREE.MathUtils.clamp(position, margin, edge - margin);
+  }
+
+  private createRenderer(transparent = false) {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: transparent });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x211915, transparent ? 0 : 1);
+    renderer.autoClear = false;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    return renderer;
   }
 
   private removeObject(id: string) {
@@ -346,17 +360,24 @@ export class RoomScene {
       }
     }, options);
     document.addEventListener("keyup", (event) => this.keys.delete(event.code), options);
+    this.bindCanvasInput(canvas, false);
+  }
+
+  private bindCanvasInput(canvas: HTMLCanvasElement, inspection: boolean) {
+    const options = { signal: this.events.signal };
     canvas.addEventListener("keydown", (event) => {
-      if (!this.inspection || !event.code.startsWith("Arrow")) return;
+      if (!inspection || !this.inspection || !event.code.startsWith("Arrow")) return;
       event.preventDefault();
       const horizontal = Number(event.code === "ArrowRight") - Number(event.code === "ArrowLeft");
       const vertical = Number(event.code === "ArrowDown") - Number(event.code === "ArrowUp");
       this.rotateInspectedItem(horizontal * 0.18, vertical * 0.18);
     }, options);
     canvas.addEventListener("pointerdown", (event) => {
-      if (this.inspection && event.button === 0 && event.isPrimary) {
-        this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
-        canvas.setPointerCapture(event.pointerId);
+      if (inspection) {
+        if (this.inspection && event.button === 0 && event.isPrimary) {
+          this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          canvas.setPointerCapture(event.pointerId);
+        }
         return;
       }
       if (!this.enabled || event.button !== 0) return;
@@ -372,8 +393,8 @@ export class RoomScene {
       if (!this.drag || this.drag.id !== event.pointerId) return;
       const horizontal = event.clientX - this.drag.x;
       const vertical = event.clientY - this.drag.y;
-      if (this.inspection) this.rotateInspectedItem(horizontal * 0.01, vertical * 0.01);
-      else if (this.enabled) this.look(horizontal, vertical);
+      if (inspection && this.inspection) this.rotateInspectedItem(horizontal * 0.01, vertical * 0.01);
+      else if (!inspection && this.enabled) this.look(horizontal, vertical);
       this.drag.x = event.clientX;
       this.drag.y = event.clientY;
     }, options);
@@ -400,20 +421,22 @@ export class RoomScene {
   }
 
   private resize = () => {
+    const roomWidth = Math.max(1, this.viewport.clientWidth);
+    const roomHeight = Math.max(1, this.viewport.clientHeight);
+    this.camera.aspect = roomWidth / roomHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(roomWidth, roomHeight, false);
+
     const container = this.inspection ?? this.viewport;
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    if (!this.inspection) {
-      this.camera.aspect = width / height;
-      this.camera.updateProjectionMatrix();
-    }
     this.heldCamera.left = -width / 2;
     this.heldCamera.right = width / 2;
     this.heldCamera.top = height / 2;
     this.heldCamera.bottom = -height / 2;
     this.heldCamera.updateProjectionMatrix();
     this.positionHeldItem();
-    this.renderer.setSize(width, height, false);
+    if (this.inspection) this.inspectionRenderer?.setSize(width, height, false);
   };
 
   private poseHeldItem(mesh: THREE.Group, type: ObjectView["type"]) {
@@ -439,13 +462,17 @@ export class RoomScene {
     const width = right * 2;
     const height = -bottom * 2;
     if (this.inspection) {
-      const scale = Math.min(220, width * 0.75, height * 0.8) / size.length();
+      const scale = type === "document"
+        ? Math.min(width * 0.9 / size.x, height * 0.92 / size.y)
+        : Math.min(420, width * 0.75, height * 0.8) / size.length();
       mesh.visible = true;
       mesh.scale.setScalar(scale);
       mesh.position.copy(this.heldItem.localCenter).applyQuaternion(mesh.quaternion).multiplyScalar(-scale);
       return;
     }
-    const maxSize = Math.min(type === "key" ? 76 : 96, width * 0.2, height * 0.15);
+    const maxSize = type === "document"
+      ? Math.min(360, width * 0.4, height * 0.5)
+      : Math.min(type === "key" ? 76 : 96, width * 0.2, height * 0.15);
     const preferredScale = maxSize / Math.max(size.x, size.y, size.z);
     const rightInset = THREE.MathUtils.clamp(width * 0.07, 12, 144);
     const viewport = this.viewport.getBoundingClientRect();
@@ -537,8 +564,11 @@ export class RoomScene {
       this.handlers.target(target);
     }
     this.renderer.clear();
-    if (this.inspection) this.renderer.render(this.heldScene, this.heldCamera);
-    else this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
+    if (this.inspection && this.inspectionRenderer) {
+      this.inspectionRenderer.clear();
+      this.inspectionRenderer.render(this.heldScene, this.heldCamera);
+    }
     if (!this.inspection && this.enabled && this.heldItem) {
       // Keep nearby room geometry from clipping the model the player is holding.
       this.renderer.clearDepth();

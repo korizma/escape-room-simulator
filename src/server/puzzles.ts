@@ -62,7 +62,7 @@ function viewObject(object: RoomObject, progress: Progress): ObjectView {
   const { id, type, logic } = object;
   const { position, rotation } = pose(object, progress);
   const view: ObjectView = { id, type, position, rotation, canBePickedUp: canBePickedUp(object) };
-  if (type === "surface-marking" && logic?.kind === "clue") view.text = logic.content;
+  if ((type === "document" || type === "surface-marking") && logic?.kind === "clue") view.text = logic.content;
   if (logic?.kind === "lock") {
     view.open = progress.solved.includes(logic.id);
     view.lock = { type: logic.mechanism.type, available: progress.available.includes(logic.id) };

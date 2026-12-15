@@ -23,7 +23,6 @@ export function createMaterials() {
     door: new THREE.MeshStandardMaterial({ color: palette.walnut }),
     paper: new THREE.MeshStandardMaterial({ color: palette.offWhite }),
     highlightedPaper: new THREE.MeshStandardMaterial({ color: 0xf0d7ae, emissive: 0xe6aa61, emissiveIntensity: 0.14 }),
-    print: new THREE.MeshBasicMaterial({ color: palette.espresso }),
     display: new THREE.MeshBasicMaterial({ color: palette.offWhite }),
     key: new THREE.MeshStandardMaterial({ color: palette.brass, metalness: 0.35, roughness: 0.45 }),
     highlightedKey: new THREE.MeshStandardMaterial({ color: 0xd8ad64, metalness: 0.35, roughness: 0.45, emissive: 0xe6aa61, emissiveIntensity: 0.2 }),
@@ -98,7 +97,7 @@ export function createObjectMesh(object: ObjectView, materials: Materials) {
       addBox(group, materials.key, PUZZLE_PIECE_SIZE, [0, 0, 0]);
       break;
     case "document":
-      buildNote(group, materials);
+      buildNote(group, materials, object.text);
       break;
     case "surface-marking":
       if (object.text) buildMarking(group, object.text);
@@ -167,11 +166,37 @@ function buildKey(group: THREE.Group, materials: Materials) {
   addBox(group, materials.key, [0.048, 0.035, 0.035], [0.022, -0.121, 0]);
 }
 
-function buildNote(group: THREE.Group, materials: Materials) {
+function buildNote(group: THREE.Group, materials: Materials, text?: string) {
   addBox(group, materials.paper, [0.37, 0.26, 0.004], [0, 0, 0]);
-  for (let line = 0; line < 3; line += 1) {
-    addBox(group, materials.print, [0.24 - line * 0.038, 0.007, 0.002], [-line * 0.019, 0.052 - line * 0.043, 0.002]);
-  }
+  if (!text) return;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 1480;
+  canvas.height = 1040;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const margin = 88;
+  const width = canvas.width - margin * 2;
+  const height = canvas.height - margin * 2;
+  let fontSize = 96;
+  let lines: string[];
+  // Fit the complete clue, including explicit blank lines, onto one sheet.
+  do {
+    context.font = `${fontSize}px ui-monospace, "DejaVu Sans Mono", monospace`;
+    lines = wrapText(context, text, width);
+    if (lines.length * fontSize * 1.3 <= height && lines.every((line) => context.measureText(line).width <= width)) break;
+    fontSize -= 1;
+  } while (fontSize > 1);
+  context.fillStyle = "#211915";
+  context.textBaseline = "top";
+  lines.forEach((line, index) => context.fillText(line, margin, margin + index * fontSize * 1.3));
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
+  const print = new THREE.Mesh(new THREE.PlaneGeometry(0.37, 0.26), material);
+  print.position.z = 0.0022;
+  group.add(print);
 }
 
 function buildMarking(group: THREE.Group, text: string) {
@@ -198,16 +223,28 @@ function buildMarking(group: THREE.Group, text: string) {
 }
 
 function wrapText(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
-  return text.split("\n").flatMap((paragraph) => {
+  return text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n").flatMap((paragraph) => {
+    // A grid row must stay on one line so its columns keep their meaning.
+    if (paragraph.includes("|")) return [paragraph];
     const lines: string[] = [];
     let line = "";
-    for (const word of paragraph.split(/\s+/)) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (line && context.measureText(candidate).width > maxWidth) {
-        lines.push(line);
-        line = word;
-      } else {
-        line = candidate;
+    // Keep authored spacing (for grids and lists), and split overlong tokens.
+    for (const token of paragraph.match(/\s+|\S+/g) ?? []) {
+      if (line && context.measureText(line + token).width > maxWidth) {
+        lines.push(line.trimEnd());
+        line = "";
+        if (/^\s+$/.test(token)) continue;
+      }
+      if (context.measureText(line + token).width <= maxWidth) {
+        line += token;
+        continue;
+      }
+      for (const character of token) {
+        if (line && context.measureText(line + character).width > maxWidth) {
+          lines.push(line);
+          line = "";
+        }
+        line += character;
       }
     }
     lines.push(line);

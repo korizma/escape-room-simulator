@@ -307,7 +307,7 @@ dialog h2 { margin-bottom: 1rem; }
   padding: clamp(1rem, 5vw, 4rem);
   border: 0;
   border-radius: 0;
-  background: radial-gradient(ellipse at 80% 10%, var(--walnut), var(--espresso) 75%);
+  background: transparent;
   color: var(--panel);
   box-shadow: none;
 }
@@ -322,8 +322,8 @@ dialog h2 { margin-bottom: 1rem; }
   min-height: 100%;
 }
 
-#session-menu::backdrop { background: var(--espresso); }
-body:has(> #session-menu[open]) > :is(#viewport, #hud) { visibility: hidden; }
+#session-menu::backdrop { background: var(--room-scrim); }
+body:has(> #session-menu[open]) > #hud { visibility: hidden; }
 
 .session-actions {
   display: grid;
@@ -425,14 +425,58 @@ body:has(> #session-menu[open]) > :is(#viewport, #hud) { visibility: hidden; }
 
 body:has(> #puzzle[data-view="inspect"][open]) > #hud { visibility: hidden; }
 
-#puzzle[data-view="inspect"] { width: min(calc(100% - 2rem), 34rem); }
+#puzzle[data-view="inspect"] {
+  width: min(calc(100% - 2rem), 56rem);
+  padding: 0.5rem;
+  overflow: hidden;
+  color: var(--panel);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 
-#puzzle[data-view="inspect"] .dialog-clock { margin-bottom: 0.65rem; }
+#puzzle[data-view="inspect"][open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+#puzzle[data-view="inspect"] #close-puzzle {
+  position: static;
+  grid-area: 1 / 1;
+  justify-self: end;
+  color: var(--panel);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  text-shadow: 0 2px 4px #100b08;
+}
+
+#puzzle[data-view="inspect"] #close-puzzle:enabled:hover { color: var(--pale-amber); }
+
+#puzzle[data-view="inspect"] .dialog-clock { display: none; }
+
+#puzzle[data-view="inspect"] #puzzle-content {
+  grid-row: 2;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#puzzle[data-view="inspect"] #puzzle-title {
+  grid-row: 3;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  font-size: 1.4rem;
+  text-align: center;
+  text-shadow: 0 2px 4px #100b08;
+  overflow-wrap: anywhere;
+}
+
+#puzzle[data-view="inspect"] :focus-visible { outline-color: var(--pale-amber); }
 
 .inspect-preview {
-  height: clamp(8rem, 36vh, 18rem);
-  background: var(--espresso);
-  border-radius: 4px;
+  height: min(68dvh, 42rem);
+  background: transparent;
 }
 
 .inspect-preview canvas {
@@ -445,8 +489,6 @@ body:has(> #puzzle[data-view="inspect"][open]) > #hud { visibility: hidden; }
 }
 
 .inspect-preview canvas:active { cursor: grabbing; }
-
-.inspect-controls { margin-block: 0.65rem; font-size: 0.85rem; }
 
 #clue-journal {
   border-inline-start: 0.6rem solid var(--walnut);

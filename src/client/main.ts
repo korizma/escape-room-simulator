@@ -85,6 +85,7 @@ let state: RoomStateView | undefined;
 let localPlayerId: string | undefined;
 let pendingLock: string | undefined;
 let inspectedItemId: string | undefined;
+let inspectingRoomObject = false;
 let journalOpenedFromMenu = false;
 let feedbackTimeout = 0;
 let controlsTimeout = 0;
@@ -192,9 +193,12 @@ function renderInventory() {
     itemIcon.hidden = !item || isKey || isNote;
   }
   const selectedItem = heldItems[selectedInventorySlot];
-  if (inspectedItemId && selectedItem?.id !== inspectedItemId && !state?.complete && !state?.expired) closePuzzle(false);
+  const inspectedItem = inspectingRoomObject
+    ? state?.objects.find(({ id }) => id === inspectedItemId)
+    : selectedItem?.id === inspectedItemId ? selectedItem : undefined;
+  if (inspectedItemId && !inspectedItem && !state?.complete && !state?.expired) closePuzzle(false);
   displayMessage(inventorySelection, selectedItem ? `${titleFromId(selectedItem.id)} · Space Inspect · Q Drop` : "");
-  scene?.setHeldItem(selectedItem);
+  scene?.setHeldItem(inspectedItem ?? selectedItem);
 }
 
 function selectInventorySlot(index: number) {
@@ -466,7 +470,15 @@ function receive(message: ServerMessage) {
       returnToLobby("The host deleted this session.");
       break;
     case "note":
-      if (page === "play" && !sessionMenu.open && !journal.open && !inspectedItemId) openNote(message.content);
+      if (page === "play" && !puzzle.open && !sessionMenu.open && !journal.open) {
+        const slot = state?.heldItems.findIndex(({ id }) => id === message.objectId) ?? -1;
+        if (slot >= 0) {
+          selectInventorySlot(slot);
+        } else {
+          const object = state?.objects.find(({ id }) => id === message.objectId);
+          if (object) inspectObject({ ...object, text: message.content }, true);
+        }
+      }
       break;
     case "itemPickedUp": {
       if (page !== "play") break;
@@ -601,13 +613,12 @@ function interact() {
   }
 }
 
-function openPuzzle(view: "note" | "keypad" | "keys" | "inspect", title: string, content: HTMLElement) {
+function openPuzzle(view: "keypad" | "keys" | "inspect", title: string, content: HTMLElement) {
   scene?.disable();
   displayMessage(puzzleError, "");
   puzzle.dataset.view = view;
   puzzleTitle.textContent = title;
-  if (view === "note") puzzleContent.tabIndex = 0;
-  else puzzleContent.removeAttribute("tabindex");
+  puzzleContent.removeAttribute("tabindex");
   puzzleContent.replaceChildren(content);
   if (!puzzle.open) puzzle.showModal();
 }
@@ -622,25 +633,20 @@ function closePuzzle(capture = true) {
 
 function inspectHeldItem() {
   const item = state?.heldItems[selectedInventorySlot];
-  if (!item || !scene || page !== "play" || puzzle.open || journal.open || sessionMenu.open) return;
+  if (item) inspectObject(item);
+}
+
+function inspectObject(item: ObjectView, fromRoom = false) {
+  if (!scene || page !== "play" || puzzle.open || journal.open || sessionMenu.open) return;
 
   const content = document.createElement("div");
   const preview = document.createElement("div");
   preview.className = "inspect-preview";
-  const controls = document.createElement("p");
-  controls.className = "inspect-controls";
-  controls.textContent = "Drag or use arrow keys to rotate. Space or Esc to close.";
-  content.append(preview, controls);
-
-  const text = state?.clues.find(({ objectId }) => objectId === item.id)?.content ?? item.text;
-  if (text) {
-    const note = document.createElement("article");
-    note.className = "note";
-    note.append(noteText(text));
-    content.append(note);
-  }
+  content.append(preview);
 
   inspectedItemId = item.id;
+  inspectingRoomObject = fromRoom;
+  scene.setHeldItem(item);
   openPuzzle("inspect", titleFromId(item.id), content);
   puzzleContent.scrollTop = 0;
   scene.setInspection(preview);
@@ -649,7 +655,9 @@ function inspectHeldItem() {
 function endInspection() {
   if (!inspectedItemId) return;
   inspectedItemId = undefined;
+  inspectingRoomObject = false;
   scene?.setInspection();
+  scene?.setHeldItem(state?.heldItems[selectedInventorySlot]);
 }
 
 function noteText(content: string) {
@@ -657,23 +665,6 @@ function noteText(content: string) {
   text.className = "note-text";
   text.textContent = content;
   return text;
-}
-
-function openNote(content: string) {
-  const note = document.createElement("article");
-  note.className = "note note-preview";
-  const paragraphs = content.split(/\r?\n(?:[ \t]*\r?\n)+/);
-  const [first] = paragraphs;
-  if (paragraphs.length > 1 && first.trim() && !first.includes("\n")) {
-    const heading = document.createElement("h3");
-    heading.textContent = first;
-    note.append(heading);
-    paragraphs.shift();
-  }
-  note.append(...paragraphs.map(noteText));
-  openPuzzle("note", "Clue", note);
-  puzzleContent.scrollTop = 0;
-  puzzleContent.focus();
 }
 
 function openKeypad(objectId: string, digits: number) {
