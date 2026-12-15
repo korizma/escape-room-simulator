@@ -1,11 +1,11 @@
 import { INVENTORY_SLOT_COUNT } from "../shared/protocol.js";
 import type { ClientMessage, ObjectView, RoomInfo, RoomStateView, ServerMessage } from "../shared/protocol.js";
+import { keyForInteraction } from "./inventory.js";
 import { clearCachedRecentSession, forgetSession, recentSessions, RECENT_SESSION_PREFIX, rememberSession } from "./recent-sessions.js";
 import { RoomScene } from "./room-scene.js";
+import { RecentSessionController } from "./recent-session-controller.js";
 
 type Handshake = Extract<ClientMessage, { type: "create" | "join" | "resume" }>;
-type RecentSessionRequest = Extract<ClientMessage, { type: "recentSessionHosts" | "deleteSession" }>;
-type RecentSessionResponse = Extract<ServerMessage, { type: "recentSessionHosts" | "sessionDeleted" }>;
 type LobbyMode = "create" | "join";
 type Page = "lobby" | "loading" | "ready" | "retry" | "play" | "complete";
 
@@ -77,9 +77,7 @@ const clocks = ["ready-clock", "hud-clock", "puzzle-clock", "journal-clock"].map
   return { clock, time };
 });
 const copyFeedbackTimers = new WeakMap<HTMLButtonElement, number>();
-const recentHostStatus = new Map<string, boolean>();
-const pendingHostLookups = new Set<string>();
-const pendingSessionDeletions = new Set<string>();
+let recentSessionController: RecentSessionController;
 
 let page: Page = "lobby";
 let lobbyMode: LobbyMode = "create";
@@ -119,8 +117,10 @@ const inventorySlots = Array.from({ length: INVENTORY_SLOT_COUNT }, (_, index) =
 });
 
 function showPage(next: Page) {
-  if (next !== "lobby" && deleteSessionDialog.open) deleteSessionDialog.close("cancel");
+  const wasLobby = page === "lobby";
   page = next;
+  if (next === "lobby") recentSessionController?.activate();
+  else if (wasLobby) recentSessionController?.deactivate();
   lobbyScreen.hidden = next !== "lobby";
   loadScreen.hidden = next !== "loading" && next !== "ready" && next !== "retry";
   loading.hidden = next !== "loading";
@@ -213,166 +213,28 @@ function selectInventorySlot(index: number) {
   renderInventory();
 }
 
-function heldKeyIds() {
-  return state?.heldItems.filter(({ type }) => type === "key").map(({ id }) => id) ?? [];
-}
-
-function keyForInteraction(heldKeys: string[]) {
-  if (heldKeys.length > inventorySlots.length) return undefined;
-  const selectedItem = state?.heldItems[selectedInventorySlot];
-  if (selectedItem?.type === "key") return selectedItem.id;
-  return !selectedItem && heldKeys.length === 1 ? heldKeys[0] : undefined;
-}
-
-function renderRecentSessions() {
-  const entries = recentSessions();
-  const focused = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset : undefined;
-  let restoreFocus: HTMLButtonElement | undefined;
-  const rows = entries.map(({ token, roomId, code, playerName }) => {
-    const title = titleFromId(roomId);
-    const row = document.createElement("li");
-    row.className = "recent-entry";
-    const details = document.createElement("div");
-    const room = document.createElement("strong");
-    room.textContent = title;
-    const info = document.createElement("span");
-    info.textContent = `${playerName} · ${code}`;
-    details.append(room, info);
-    const actions = document.createElement("div");
-    actions.className = "recent-actions";
-    const resume = document.createElement("button");
-    resume.type = "button";
-    resume.className = "secondary";
-    resume.textContent = "Resume";
-    resume.dataset.resumeToken = token;
-    resume.setAttribute("aria-label", `Resume ${title} as ${playerName}, session ${code}`);
-    resume.addEventListener("click", () => connect({ type: "resume", token }));
-    if (token === focused?.resumeToken) restoreFocus = resume;
-    actions.append(resume);
-    if (recentHostStatus.get(token)) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "danger";
-      remove.textContent = "Delete session";
-      remove.disabled = pendingSessionDeletions.has(token);
-      remove.dataset.deleteToken = token;
-      remove.setAttribute("aria-label", `Delete session ${code} for ${title}`);
-      remove.addEventListener("click", () => { void deleteRecentSession(token, title, code, remove); });
-      if (token === focused?.deleteToken) restoreFocus = remove;
-      actions.append(remove);
-    }
-    row.append(details, actions);
-    return row;
-  });
-  recentList.replaceChildren(...rows);
-  recentSection.hidden = rows.length === 0;
-  restoreFocus?.focus();
-  const unknown = entries.map(({ token }) => token).filter((token) => !recentHostStatus.has(token) && !pendingHostLookups.has(token));
-  for (let index = 0; index < unknown.length; index += 100) void loadRecentHosts(unknown.slice(index, index + 100));
-}
-
 function openSocket() {
   const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
   return new WebSocket(`${scheme}//${window.location.host}/ws`);
 }
 
-async function requestRecentSession(request: RecentSessionRequest): Promise<RecentSessionResponse> {
-  const connection = openSocket();
-  let timeout = 0;
-  try {
-    return await new Promise((resolve, reject) => {
-      const disconnected = () => reject(new Error("Couldn’t connect. Try again."));
-      timeout = window.setTimeout(disconnected, 8000);
-      connection.addEventListener("open", () => connection.send(JSON.stringify(request)));
-      connection.addEventListener("close", disconnected);
-      connection.addEventListener("message", (event) => {
-        try {
-          const message = JSON.parse(event.data as string) as ServerMessage;
-          if (message.type === "error") reject(new Error(message.message));
-          if (message.type === "recentSessionHosts" || message.type === "sessionDeleted") resolve(message);
-        } catch {
-          reject(new Error("Couldn’t read the server response. Try again."));
-        }
-      });
-    });
-  } finally {
-    window.clearTimeout(timeout);
-    connection.close();
-  }
-}
-
-async function loadRecentHosts(tokens: string[]) {
-  tokens.forEach((token) => pendingHostLookups.add(token));
-  try {
-    const message = await requestRecentSession({ type: "recentSessionHosts", tokens });
-    if (message.type !== "recentSessionHosts") return;
-    tokens.forEach((token, index) => {
-      const isHost = message.hosts[index];
-      if (isHost === null) forgetSession(token);
-      else recentHostStatus.set(token, isHost);
-    });
-    if (page === "lobby") renderRecentSessions();
-  } catch {
-    // Resume remains available if the ownership lookup cannot connect.
-  } finally {
-    tokens.forEach((token) => pendingHostLookups.delete(token));
-  }
-}
-
-function forgetDeletedSession(code: string) {
-  for (const session of recentSessions()) {
-    if (session.code === code) {
-      forgetSession(session.token);
-      recentHostStatus.delete(session.token);
-    }
-  }
-}
-
-function focusRecentSession(token: string) {
-  if (page !== "lobby") return;
-  const buttons = Array.from(recentList.querySelectorAll<HTMLButtonElement>("button"));
-  const target = buttons.find((button) => button.dataset.deleteToken === token && !button.disabled)
-    ?? buttons.find((button) => !button.disabled)
-    ?? playerName;
-  target.focus();
-}
-
-function confirmSessionDeletion(token: string, title: string, code: string): Promise<boolean> {
-  if (deleteSessionDialog.open) return Promise.resolve(false);
-  deleteSessionRoom.textContent = title;
-  deleteSessionCode.textContent = code;
-  deleteSessionDialog.returnValue = "cancel";
-  return new Promise((resolve) => {
-    deleteSessionDialog.addEventListener("close", () => {
-      focusRecentSession(token);
-      resolve(deleteSessionDialog.returnValue === "delete");
-    }, { once: true });
-    deleteSessionDialog.showModal();
-    cancelDeleteSession.focus();
-  });
-}
-
-async function deleteRecentSession(token: string, title: string, code: string, button: HTMLButtonElement) {
-  if (pendingSessionDeletions.has(token)) return;
-  if (!await confirmSessionDeletion(token, title, code) || page !== "lobby") return;
-  pendingSessionDeletions.add(token);
-  button.disabled = true;
-  try {
-    const message = await requestRecentSession({ type: "deleteSession", token });
-    if (message.type !== "sessionDeleted") return;
-    forgetDeletedSession(message.code);
-    if (page === "lobby") {
-      displayMessage(lobbyError, "");
-    }
-  } catch (error) {
-    if (page === "lobby") displayMessage(lobbyError, (error as Error).message);
-  } finally {
-    pendingSessionDeletions.delete(token);
-    button.disabled = false;
-    if (page === "lobby") renderRecentSessions();
-    focusRecentSession(token);
-  }
-}
+recentSessionController = new RecentSessionController({
+  section: recentSection,
+  list: recentList,
+  dialog: deleteSessionDialog,
+  room: deleteSessionRoom,
+  code: deleteSessionCode,
+  cancelButton: cancelDeleteSession,
+  focusFallback: playerName,
+  getSessions: recentSessions,
+  forget: forgetSession,
+  isActive: () => page === "lobby",
+  resume: (token) => connect({ type: "resume", token }),
+  reportError: (message) => displayMessage(lobbyError, message),
+  clearError: () => displayMessage(lobbyError, ""),
+  openSocket,
+  titleFromId,
+});
 
 async function loadRooms() {
   try {
@@ -411,12 +273,11 @@ function returnToLobby(message = "", preserveLink = false) {
   localPlayerId = undefined;
   lastHandshake = undefined;
   dismissDialogs();
+  recentSessionController.clearHostCache();
   showPage("lobby");
   showJoinCodeError();
   displayMessage(lobbyError, message);
   if (!preserveLink) window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  recentHostStatus.clear();
-  renderRecentSessions();
 }
 
 function connect(handshake: Handshake) {
@@ -501,7 +362,7 @@ function receive(message: ServerMessage) {
       applyState(message.state);
       break;
     case "sessionDeleted":
-      forgetDeletedSession(message.code);
+      recentSessionController.forgetDeleted(message.code);
       returnToLobby("The host deleted this session.");
       break;
     case "note":
@@ -584,8 +445,7 @@ function applyState(next: RoomStateView) {
     else resultTitle.removeAttribute("data-expired");
     showPage("complete");
   } else if (pendingLock && next.objects.some((object) => object.id === pendingLock && object.open)) {
-    closePuzzle(false);
-    notify("Click the room to look around.");
+    closePuzzle();
   }
 }
 
@@ -600,7 +460,7 @@ function enterRoom() {
 }
 
 function canCollect(object: ObjectView) {
-  return object.canBePickedUp && (object.type === "key" || (state?.heldItems.length ?? 0) < inventorySlots.length);
+  return object.canBePickedUp && (state?.heldItems.length ?? 0) < inventorySlots.length;
 }
 
 function updatePrompt(object: ObjectView | undefined) {
@@ -615,10 +475,9 @@ function updatePrompt(object: ObjectView | undefined) {
       const item = state?.heldItems[selectedInventorySlot];
       text = item ? `E · Insert ${titleFromId(item.id)}` : "Select a puzzle piece";
     } else {
-      const heldKeys = heldKeyIds();
-      const keyId = keyForInteraction(heldKeys);
+      const keyId = keyForInteraction(state?.heldItems ?? [], selectedInventorySlot);
       if (keyId) text = `E · Unlock with ${titleFromId(keyId)}`;
-      else text = heldKeys.length ? "E · Choose key" : "Key required";
+      else text = state?.heldItems.some(({ type }) => type === "key") ? "Select a key to hold" : "Key required";
     }
   }
   displayMessage(prompt, text);
@@ -639,16 +498,13 @@ function interact() {
       const item = state?.heldItems[selectedInventorySlot];
       if (item) sendInteraction({ type: "insertPiece", objectId: target.id, itemId: item.id });
     } else {
-      const heldKeys = heldKeyIds();
-      if (!heldKeys.length) return;
-      const keyId = keyForInteraction(heldKeys);
+      const keyId = keyForInteraction(state?.heldItems ?? [], selectedInventorySlot);
       if (keyId) sendInteraction({ type: "useKey", objectId: target.id, keyId });
-      else openKeyPicker(target.id, heldKeys);
     }
   }
 }
 
-function openPuzzle(view: "keypad" | "keys" | "inspect", title: string, content: HTMLElement) {
+function openPuzzle(view: "keypad" | "inspect", title: string, content: HTMLElement) {
   scene?.disable();
   displayMessage(puzzleError, "");
   puzzle.dataset.view = view;
@@ -761,21 +617,6 @@ function makeItemIcon(className: string) {
   icon.className = className;
   icon.setAttribute("aria-hidden", "true");
   return icon;
-}
-
-function openKeyPicker(objectId: string, keys: string[]) {
-  pendingLock = objectId;
-  const actions = document.createElement("div");
-  actions.className = "key-tray";
-  for (const keyId of keys) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "secondary";
-    button.append(makeItemIcon("key-icon"), document.createTextNode(titleFromId(keyId)));
-    button.addEventListener("click", () => sendInteraction({ type: "useKey", objectId, keyId }));
-    actions.append(button);
-  }
-  openPuzzle("keys", "Use a key", actions);
 }
 
 function openSessionMenu() {
@@ -933,8 +774,8 @@ window.addEventListener("hashchange", readEntryLink);
 window.addEventListener("storage", (event) => {
   if (event.key !== null && !event.key.startsWith(RECENT_SESSION_PREFIX)) return;
   if (event.newValue === null) clearCachedRecentSession(event.key);
-  if (page === "lobby") renderRecentSessions();
+  if (page === "lobby") recentSessionController.refresh();
 });
-renderRecentSessions();
+recentSessionController.activate();
 void loadRooms();
 readEntryLink();

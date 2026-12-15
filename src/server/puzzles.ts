@@ -224,7 +224,7 @@ export function interact(room: RoomDefinition, progress: Progress, playerId: str
   }
   if (action.type === "pickUpItem") {
     if (!canBePickedUp(object)) return { error: "That object cannot be picked up." };
-    if (object.type !== "key" && progress.held.filter(({ playerId: holder }) => holder === playerId).length >= INVENTORY_SLOT_COUNT) {
+    if (progress.held.filter(({ playerId: holder }) => holder === playerId).length >= INVENTORY_SLOT_COUNT) {
       return { error: "Your inventory is full." };
     }
     const discovered = logic?.kind === "clue" ? discover(progress, object.id) : progress;
