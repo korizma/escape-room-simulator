@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#211915">
+    <meta name="theme-color" content="#f8f5ec">
     <title>Escape Room Sim</title>
     <link rel="stylesheet" href="/styles.css">
   </head>
@@ -11,78 +11,128 @@
     <div id="viewport" aria-label="3D escape room"></div>
 
     <main id="lobby-screen" class="screen">
-      <form id="lobby" class="lobby">
+      <div class="lobby">
         <h1>Escape Room</h1>
-        <label for="name">Display name</label>
-        <input id="name" name="name" maxlength="24" autocomplete="nickname" required>
+        <form id="lobby">
+          <label for="name">Display name (required)</label>
+          <input id="name" name="name" maxlength="24" autocomplete="nickname" required>
 
-        <div class="lobby-action">
-          <label for="room">Room</label>
-          <div class="action-row">
-            <select id="room" name="room"></select>
-            <button id="create" type="submit" value="create" disabled>Create session</button>
+          <div id="create-session-fields" class="session-entry-fields">
+            <div>
+              <label for="room">Room (required)</label>
+              <select id="room" name="room" required></select>
+              <p id="room-status" role="status" hidden></p>
+            </div>
+            <button id="create" type="submit" disabled>Create session</button>
           </div>
-        </div>
 
-        <div class="lobby-action">
-          <label for="join-code">Join code</label>
-          <div class="action-row">
-            <input id="join-code" name="code" maxlength="12" autocomplete="off" spellcheck="false">
-            <button id="join" type="submit" value="join" class="secondary">Join session</button>
+          <div id="join-session-fields" class="session-entry-fields" hidden>
+            <div>
+              <label for="join-code">Join code (required)</label>
+              <input id="join-code" name="code" maxlength="12" autocomplete="off" spellcheck="false" aria-describedby="join-code-error" required disabled>
+              <p id="join-code-error" role="alert" hidden></p>
+            </div>
+            <button id="join" type="button">Join session</button>
           </div>
-        </div>
-        <p id="lobby-error" role="alert" hidden></p>
-      </form>
+          <p id="lobby-error" role="alert" hidden></p>
+          <button id="switch-lobby-mode" class="secondary" type="button" aria-controls="create-session-fields join-session-fields">Join with a code</button>
+        </form>
+        <section id="recent-sessions" aria-labelledby="recent-title" hidden>
+          <h2 id="recent-title">Recent sessions</h2>
+          <ul id="recent-list" role="list"></ul>
+        </section>
+      </div>
     </main>
 
     <section id="load-screen" class="screen" aria-label="Room status" hidden>
       <p id="loading" role="status">Loading…</p>
-      <button id="enter" type="button" hidden>Enter room</button>
-      <button id="retry" type="button" hidden>Retry</button>
+      <div id="ready-room" hidden>
+        <p id="ready-clock" class="countdown" role="timer" aria-label="Time remaining" hidden></p>
+        <p id="ready-message" hidden></p>
+        <button id="enter" class="screen-action" type="button"><span aria-hidden="true">→</span> Enter room</button>
+      </div>
+      <div id="retry-room" hidden>
+        <h2>Couldn’t connect</h2>
+        <button id="retry" class="screen-action" type="button"><span aria-hidden="true">↻</span> Retry</button>
+      </div>
     </section>
 
     <div id="hud" hidden>
       <div class="hud-top">
-        <button id="session" class="tag" type="button" aria-label="Session menu"></button>
-        <span id="inventory" class="tag" hidden></span>
+        <div class="hud-actions">
+          <button id="session" class="hud-button secondary" type="button" title="Session menu" aria-haspopup="dialog" aria-keyshortcuts="Escape"></button>
+          <button id="open-journal" class="hud-button icon-button secondary" type="button" aria-label="Clue journal" title="Clue journal" aria-haspopup="dialog" aria-keyshortcuts="J"><span class="book-symbol" aria-hidden="true"></span></button>
+        </div>
+        <p id="hud-clock" class="countdown tag" role="timer" aria-label="Time remaining" hidden></p>
       </div>
       <div id="crosshair" aria-hidden="true"></div>
       <p id="prompt" class="tag" hidden></p>
-      <p id="feedback" class="tag" role="status" hidden></p>
-      <p id="controls" hidden>WASD to move · Mouse to look · E to interact</p>
+      <div id="inventory-hud" class="inventory-hud">
+        <p id="feedback" class="tag" role="status" hidden></p>
+        <p id="controls" hidden>WASD move · Mouse look · E interact · J journal · 1–9 inventory</p>
+        <p id="inventory-selection" role="status" hidden></p>
+        <div id="inventory" role="group" aria-label="Inventory"></div>
+      </div>
     </div>
 
-    <dialog id="puzzle" aria-labelledby="puzzle-title">
+    <dialog id="puzzle" class="closable-dialog" aria-labelledby="puzzle-title">
       <h2 id="puzzle-title"></h2>
+      <p id="puzzle-clock" class="countdown tag dialog-clock" role="timer" aria-label="Time remaining" hidden></p>
       <div id="puzzle-content"></div>
       <p id="puzzle-error" role="alert" hidden></p>
-      <button id="close-puzzle" class="secondary" type="button">Back to room</button>
+      <button id="close-puzzle" class="dialog-close icon-button secondary" type="button" aria-label="Close" title="Close"><span aria-hidden="true">×</span></button>
+    </dialog>
+
+    <dialog id="clue-journal" class="closable-dialog" aria-labelledby="journal-title">
+      <h2 id="journal-title" tabindex="-1">Clue journal</h2>
+      <p id="journal-clock" class="countdown tag dialog-clock" role="timer" aria-label="Time remaining" hidden></p>
+      <p id="journal-empty">Clues your team reads will appear here.</p>
+      <ul id="journal-list" role="list" aria-live="polite" hidden></ul>
+      <button id="close-journal" class="dialog-close icon-button secondary" type="button" aria-label="Close journal" title="Close journal"><span aria-hidden="true">×</span></button>
     </dialog>
 
     <dialog id="session-menu" aria-labelledby="session-title">
-      <h2 id="session-title">Session</h2>
-      <label for="share-code">Join code</label>
-      <div class="action-row">
-        <input id="share-code" readonly>
-        <button id="copy-code" class="secondary" type="button">Copy</button>
-      </div>
-      <label for="rejoin-link">Your rejoin link</label>
-      <div class="action-row">
-        <input id="rejoin-link" readonly>
-        <button id="copy-link" class="secondary" type="button">Copy</button>
-      </div>
-      <div class="dialog-actions">
-        <button id="resume-room" type="button">Resume room</button>
-        <button id="leave-room" class="secondary" type="button">Return to lobby</button>
+      <div class="session-layout">
+        <div class="session-actions">
+          <h2 id="session-title">Session</h2>
+          <button id="resume-room" type="button" autofocus>Resume</button>
+          <button id="session-journal" class="secondary" type="button">Clue journal</button>
+          <button id="leave-room" class="secondary" type="button">Return to lobby</button>
+        </div>
+        <div class="session-fields">
+          <div>
+            <label for="share-code">Join code</label>
+            <div class="action-row">
+              <input id="share-code" readonly>
+              <button id="copy-code" class="session-copy secondary" type="button" aria-label="Copy join code">Copy<span class="copied-symbol" aria-hidden="true">✓</span></button>
+            </div>
+          </div>
+          <div>
+            <label for="invite-link">Invite link</label>
+            <div class="action-row">
+              <input id="invite-link" readonly>
+              <button id="copy-invite" class="session-copy secondary" type="button" aria-label="Copy invite link">Copy<span class="copied-symbol" aria-hidden="true">✓</span></button>
+            </div>
+          </div>
+          <div>
+            <label for="rejoin-link">Private rejoin link</label>
+            <div class="action-row">
+              <input id="rejoin-link" readonly>
+              <button id="copy-link" class="session-copy secondary" type="button" aria-label="Copy private rejoin link">Copy<span class="copied-symbol" aria-hidden="true">✓</span></button>
+            </div>
+          </div>
+          <p id="copy-status" class="visually-hidden" role="status"></p>
+        </div>
       </div>
     </dialog>
 
     <section id="complete-screen" class="screen" aria-label="Room result" hidden>
       <div class="completion">
-        <h1>Room escaped</h1>
+        <h1 id="result-title" tabindex="-1">Room escaped</h1>
         <div class="dialog-actions">
-          <button id="save-completed-link" type="button">Rejoin link</button>
-          <button id="leave-completed" class="secondary" type="button">Return to lobby</button>
+          <button id="completed-journal" class="icon-button secondary" type="button" aria-label="Clue journal" title="Clue journal"><span class="book-symbol" aria-hidden="true"></span></button>
+          <button id="save-completed-link" class="icon-button secondary" type="button" aria-label="Show rejoin link" title="Show rejoin link"><span class="link-symbol" aria-hidden="true"></span></button>
+          <button id="leave-completed" class="icon-button" type="button" aria-label="Return to lobby" title="Return to lobby"><span aria-hidden="true">→</span></button>
         </div>
       </div>
     </section>

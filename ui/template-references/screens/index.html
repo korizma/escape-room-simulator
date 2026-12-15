@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Escape Room · Screen examples</title>
+  <link rel="stylesheet" href="../reference.css">
+  <style>
+    .example { margin-top: 2rem; }
+    .example figcaption { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem 1rem; margin-bottom: 0.75rem; }
+    .screen {
+      display: grid;
+      position: relative;
+      isolation: isolate;
+      align-items: center;
+      justify-items: center;
+      min-height: clamp(31rem, 56vw, 39rem);
+      overflow: hidden;
+      padding: 1.65rem 1rem;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 0.45rem;
+    }
+    .screen.room { background: var(--walnut); }
+    .screen.room::before, .screen.room::after { position: absolute; content: ""; pointer-events: none; }
+    .screen.room::before {
+      z-index: -2;
+      inset: -8%;
+      background: url("../../../ui-look/12-in-game-hud.png") center / cover no-repeat;
+    }
+    .screen.room::after { z-index: -1; inset: 0; background: var(--overlay); }
+    .lobby-card::before {
+      position: absolute;
+      top: -0.37rem;
+      left: calc(50% - 1.65rem);
+      width: 3.3rem;
+      height: 0.65rem;
+      background: linear-gradient(#deb17b, var(--brass));
+      border: 1px solid var(--border);
+      border-radius: 0.22rem;
+      box-shadow: 0 2px 2px #38251d44;
+      content: "";
+    }
+    .lobby-card form, .recent-entry, .session-fields { display: grid; gap: 0.75rem; }
+    .lobby-card form > .control { width: 100%; margin-top: 0.12rem; }
+    .mode-link { justify-self: start; font-size: 0.9rem; font-weight: 700; }
+    .recent { display: grid; gap: 0.7rem; padding-top: 0.95rem; border-top: 1px solid var(--border); }
+    .recent-entry { gap: 0.65rem; }
+    .recent-entry p { color: var(--muted-ink); font-size: 0.875rem; }
+    .centered { display: grid; justify-items: center; gap: 0.75rem; text-align: center; }
+    .centered .timer { padding: 0.15rem; border: 0; background: transparent; font-size: 2.5rem; }
+    .screen.session {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-content: flex-end;
+      align-items: flex-end;
+      gap: 1.75rem;
+      padding: clamp(1rem, 5vw, 4rem);
+      background: radial-gradient(ellipse at 80% 10%, var(--walnut), var(--ink) 75%);
+      color: var(--paper);
+    }
+    .session-actions { display: grid; gap: 0.65rem; width: min(100%, 17rem); }
+    .session-actions h2 { margin: 0 0 0.35rem; font-size: clamp(2.25rem, 5vw, 3.5rem); }
+    .session-actions .control { justify-content: flex-start; }
+    .session-actions .control:focus-visible { outline-color: var(--focus-dark); }
+    .session-fields {
+      width: min(100%, 26rem);
+      padding: clamp(0.75rem, 2.5vw, 1.15rem);
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      color: var(--ink);
+      border: 1px solid var(--brass);
+      border-radius: 0.45rem;
+    }
+    .field-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
+    .field-actions input { font-family: var(--mono-font); }
+    .field-actions .control { padding-inline-end: 1.85rem; }
+    @media (max-width: 50rem) {
+      .screen.session { flex-direction: column; flex-wrap: nowrap; justify-content: flex-end; align-items: flex-start; }
+      .session-fields { order: -1; }
+    }
+    .tool-frame { display: grid; gap: 0.7rem; width: min(100%, 29rem); }
+    .tool-frame.compact { width: min(100%, 21rem); }
+    .tool-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .tool-top .control:focus-visible { outline-color: var(--focus-dark); }
+    .paper-note {
+      position: relative;
+      display: grid;
+      gap: 0.6rem;
+      padding: clamp(1.15rem, 5vw, 2rem);
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 0.25rem;
+      box-shadow: 0 8px 16px #1b100b66;
+      font: 1.28rem/1.62 var(--note-font);
+    }
+    .paper-note h2 { padding-right: 0.8rem; font: 700 1.35rem/1.3 var(--note-font); }
+    .paper-note::after {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 1.25rem;
+      height: 1.25rem;
+      background: linear-gradient(45deg, var(--secondary), var(--canvas));
+      clip-path: polygon(0 0, 100% 0, 100% 100%);
+      content: "";
+    }
+    .keypad {
+      display: grid;
+      gap: 0.65rem;
+      padding: 0.85rem;
+      background: var(--walnut);
+      border: 1px solid var(--brass);
+      border-radius: 0.45rem;
+      box-shadow: 0 4px 0 var(--ink), 0 8px 16px #1b100b66;
+    }
+    .keypad label { display: grid; gap: 0.35rem; color: var(--paper); font-size: 0.85rem; font-weight: 700; }
+    .keypad input {
+      min-width: 0;
+      width: 100%;
+      min-height: 2.8rem;
+      background: var(--canvas);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 0.3rem;
+      font: 700 1.15rem var(--mono-font);
+      letter-spacing: 0.25em;
+      text-align: center;
+    }
+    .keypad-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.48rem; }
+    .keypad-grid .control { padding-inline: 0.25rem; }
+    .keypad :focus-visible { outline-color: var(--focus-dark); }
+    .keypad .submit { border-color: var(--brass); }
+  </style>
+</head>
+<body>
+  <main class="reference-page">
+    <header class="reference-header">
+      <h1>Escape Room screen examples</h1>
+      <nav aria-label="Screen examples">
+        <a href="#lobby">Lobby</a><a href="#ready">Room ready</a><a href="#retry">Connection retry</a>
+        <a href="#session">Session</a><a href="#clue">Clue</a><a href="#keypad">Keypad</a>
+        <a href="../components/index.html">Component sheet</a>
+      </nav>
+    </header>
+
+    <figure class="example" id="lobby">
+      <figcaption><h2>Lobby</h2><a href="lobby.png">PNG</a></figcaption>
+      <div class="screen">
+        <div class="panel lobby-card">
+          <h1>Escape Room</h1>
+          <form>
+            <div class="field"><label for="lobby-name">Display name</label><input id="lobby-name" value="Alex"></div>
+            <div class="field"><label for="lobby-room">Room</label><select id="lobby-room"><option>Midnight Archive</option><option>First Room</option></select></div>
+            <button type="button" class="control">Create session</button>
+            <button type="button" class="control secondary mode-link">Join with a code</button>
+          </form>
+          <section class="recent">
+            <h3>Recent sessions</h3>
+            <div class="recent-entry">
+              <div><strong>Midnight Archive</strong><p>Alex · R5K8WD</p></div>
+              <div class="inline-controls"><button class="control secondary">Resume</button><button class="control danger">Delete session</button></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example" id="ready">
+      <figcaption><h2>Room ready</h2><a href="ready.png">PNG</a></figcaption>
+      <div class="screen">
+        <div class="centered">
+          <p class="timer" aria-label="15 minutes">15:00</p>
+          <p>The countdown starts when a player enters.</p>
+          <button class="control"><span aria-hidden="true">→</span> Enter room</button>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example" id="retry">
+      <figcaption><h2>Connection retry</h2><a href="retry.png">PNG</a></figcaption>
+      <div class="screen">
+        <div class="centered">
+          <h2>Couldn’t connect</h2>
+          <button class="control"><span aria-hidden="true">↻</span> Retry</button>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example" id="session">
+      <figcaption><h2>Session menu</h2><a href="session.png">PNG</a></figcaption>
+      <div class="screen session">
+        <div class="session-actions">
+          <h2>Session</h2>
+          <button class="control" type="button">Resume</button>
+          <button class="control secondary" type="button">Clue journal</button>
+          <button class="control secondary" type="button">Return to lobby</button>
+        </div>
+        <div class="session-fields">
+          <div class="field">
+            <label for="share-code">Join code</label>
+            <div class="field-actions"><input id="share-code" value="R5K8WD" readonly><button class="control secondary" type="button" aria-label="Copy join code">Copy</button></div>
+          </div>
+          <div class="field">
+            <label for="invite-link">Invite link</label>
+            <div class="field-actions"><input id="invite-link" value="https://escape.example/#join=R5K8WD" readonly><button class="control secondary" type="button" aria-label="Copy invite link">Copy</button></div>
+          </div>
+          <div class="field">
+            <label for="rejoin-link">Private rejoin link</label>
+            <div class="field-actions"><input id="rejoin-link" value="https://escape.example/#rejoin=example" readonly><button class="control secondary" type="button" aria-label="Copy private rejoin link">Copy</button></div>
+          </div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example" id="clue">
+      <figcaption><h2>Clue popup</h2><a href="clue.png">PNG</a></figcaption>
+      <div class="screen room">
+        <div class="tool-frame">
+          <div class="tool-top">
+            <p class="timer">12:39</p>
+            <button class="control secondary close" aria-label="Close clue"><span aria-hidden="true">×</span></button>
+          </div>
+          <article class="paper-note">
+            <h2>Night shift handover</h2>
+            <p>The exit key is in the release cabinet. The release instructions are inside the transfer safe.</p>
+            <p>Start at Intake and Dispatch. Both drawers contain transfer paperwork.</p>
+          </article>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="example" id="keypad">
+      <figcaption><h2>Keypad popup</h2><a href="keypad.png">PNG</a></figcaption>
+      <div class="screen room">
+        <div class="tool-frame compact">
+          <div class="tool-top">
+            <p class="timer urgent"><span>Time low</span> 0:43</p>
+            <button class="control secondary close" aria-label="Close keypad"><span aria-hidden="true">×</span></button>
+          </div>
+          <form class="keypad">
+            <label for="lock-code">Lock code<input id="lock-code" value="74" inputmode="numeric" maxlength="4"></label>
+            <div class="keypad-grid">
+              <button type="button" class="control secondary">1</button><button type="button" class="control secondary">2</button><button type="button" class="control secondary">3</button>
+              <button type="button" class="control secondary">4</button><button type="button" class="control secondary">5</button><button type="button" class="control secondary">6</button>
+              <button type="button" class="control secondary">7</button><button type="button" class="control secondary">8</button><button type="button" class="control secondary">9</button>
+              <button type="button" class="control secondary" aria-label="Clear"><span aria-hidden="true">↺</span></button><button type="button" class="control secondary">0</button><button type="button" class="control secondary" aria-label="Delete digit"><span aria-hidden="true">⌫</span></button>
+            </div>
+            <button type="button" class="control submit">Unlock</button>
+          </form>
+        </div>
+      </div>
+    </figure>
+  </main>
+</body>
+</html>

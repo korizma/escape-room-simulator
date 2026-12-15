@@ -10,6 +10,7 @@
       {
         "id": "safe-code-note",
         "type": "document",
+        "canBePickedUp": true,
         "location": { "position": [2, 0.01, 2], "rotation": [-90, 0, 0] },
         "logic": {
           "starting": true,
@@ -46,6 +47,22 @@
           "requiredClues": ["exit-key"],
           "mechanism": { "type": "key-lock" },
           "completesRoom": true
+        }
+      },
+      {
+        "id": "brass-tile",
+        "type": "puzzle-piece",
+        "location": { "position": [2.45, 0.02, 2], "rotation": [-90, 0, 0] }
+      },
+      {
+        "id": "tile-cabinet",
+        "type": "prop",
+        "location": { "position": [0.6, 0, 4.5], "rotation": [0, 90, 0] },
+        "logic": {
+          "id": "open-tile-cabinet",
+          "starting": true,
+          "requiredClues": ["brass-tile"],
+          "mechanism": { "type": "item-socket" }
         }
       }
     ]

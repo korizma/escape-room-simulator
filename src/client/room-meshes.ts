@@ -1,5 +1,9 @@
 import * as THREE from "three";
+import { PUZZLE_PIECE_SIZE } from "../shared/protocol.js";
 import type { ObjectView, RoomSize, Vec3 } from "../shared/protocol.js";
+import { DOOR_SIZE, PROP_SIZE, SAFE_SIZE } from "../shared/room-geometry.js";
+
+export { DOOR_SIZE, PROP_SIZE, SAFE_SIZE } from "../shared/room-geometry.js";
 
 const palette = {
   offWhite: 0xf2e8d8,
@@ -18,9 +22,11 @@ export function createMaterials() {
     safe: new THREE.MeshStandardMaterial({ color: palette.espresso }),
     door: new THREE.MeshStandardMaterial({ color: palette.walnut }),
     paper: new THREE.MeshStandardMaterial({ color: palette.offWhite }),
+    highlightedPaper: new THREE.MeshStandardMaterial({ color: 0xf0d7ae, emissive: 0xe6aa61, emissiveIntensity: 0.14 }),
     print: new THREE.MeshBasicMaterial({ color: palette.espresso }),
     display: new THREE.MeshBasicMaterial({ color: palette.offWhite }),
     key: new THREE.MeshStandardMaterial({ color: palette.brass, metalness: 0.35, roughness: 0.45 }),
+    highlightedKey: new THREE.MeshStandardMaterial({ color: 0xd8ad64, metalness: 0.35, roughness: 0.45, emissive: 0xe6aa61, emissiveIntensity: 0.2 }),
   };
 }
 
@@ -68,10 +74,6 @@ function addBox(group: THREE.Group, material: THREE.Material, size: Vec3, positi
   return mesh;
 }
 
-export const PROP_SIZE: Vec3 = [0.8, 0.75, 0.8];
-export const SAFE_SIZE: Vec3 = [0.95, 0.91, 0.78];
-export const DOOR_SIZE: Vec3 = [1, 2.08, 0.14];
-
 export function createObjectMesh(object: ObjectView, materials: Materials) {
   const group = new THREE.Group();
   group.position.set(...object.position);
@@ -91,6 +93,9 @@ export function createObjectMesh(object: ObjectView, materials: Materials) {
       break;
     case "key":
       buildKey(group, materials);
+      break;
+    case "puzzle-piece":
+      addBox(group, materials.key, PUZZLE_PIECE_SIZE, [0, 0, 0]);
       break;
     case "document":
       buildNote(group, materials);
@@ -119,6 +124,7 @@ function buildContainer(group: THREE.Group, object: ObjectView, materials: Mater
   addBox(hinge, panel, [width - 0.035, height - 0.035, 0.06], [width / 2, height / 2, 0.012]);
   addBox(hinge, materials.paper, [0.18, 0.025, 0.04], [width * 0.73, height * 0.54, 0.06]);
   if (object.lock?.type === "code-lock") addKeypad(hinge, materials, [width * 0.34, height * 0.59, 0.05]);
+  if (object.lock?.type === "item-socket") addSocket(hinge, materials, [width * 0.34, height * 0.54, 0.05], object.open);
 }
 
 function buildDoor(group: THREE.Group, object: ObjectView, materials: Materials) {
@@ -131,6 +137,13 @@ function buildDoor(group: THREE.Group, object: ObjectView, materials: Materials)
   addBox(hinge, materials.door, [width, height, depth / 2], [width / 2, height / 2, 0.012]);
   addBox(hinge, materials.paper, [0.12, 0.026, 0.047], [0.84, 0.99, 0.07]);
   if (object.lock?.type === "code-lock") addKeypad(hinge, materials, [0.8, 1.22, 0.055]);
+  if (object.lock?.type === "item-socket") addSocket(hinge, materials, [0.8, 1.22, 0.055], object.open);
+}
+
+function addSocket(parent: THREE.Group, materials: Materials, [x, y, z]: Vec3, filled = false) {
+  const [width, height, depth] = PUZZLE_PIECE_SIZE;
+  addBox(parent, materials.key, [width + 0.03, height + 0.03, 0.02], [x, y, z]);
+  addBox(parent, filled ? materials.key : materials.safe, [width, height, filled ? depth : 0.01], [x, y, z + 0.01]);
 }
 
 function addKeypad(parent: THREE.Group, materials: Materials, position: Vec3) {

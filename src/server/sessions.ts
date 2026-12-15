@@ -22,6 +22,10 @@ interface LiveSession extends SavedSession {
 
 const PLAYER_COLORS = ["#e39c70", "#84c3ba", "#bf9edb", "#e4cc78", "#94b9e0", "#db95a6"];
 
+function isRejoinToken(token: unknown): token is string {
+  return typeof token === "string" && /^[A-Za-z0-9_-]{32}$/.test(token);
+}
+
 function parseMessage(raw: string): ClientMessage | undefined {
   let data: unknown;
   try {
@@ -30,7 +34,7 @@ function parseMessage(raw: string): ClientMessage | undefined {
     return;
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) return;
-  const { type, roomId, name, code, token, position, yaw, objectId, keyId } = data as Record<string, unknown>;
+  const { type, roomId, name, code, token, tokens, position, yaw, objectId, keyId, itemId } = data as Record<string, unknown>;
   switch (type) {
     case "create":
       if (typeof roomId === "string" && typeof name === "string") return { type, roomId, name };
@@ -41,6 +45,14 @@ function parseMessage(raw: string): ClientMessage | undefined {
     case "resume":
       if (typeof token === "string") return { type, token };
       break;
+    case "recentSessionHosts":
+      if (Array.isArray(tokens) && tokens.length <= 100 && tokens.every(isRejoinToken)) return { type, tokens };
+      break;
+    case "deleteSession":
+      if (isRejoinToken(token)) return { type, token };
+      break;
+    case "start":
+      return { type };
     case "move":
       if (Array.isArray(position) && position.length === 3 && position.every(Number.isFinite) &&
           typeof yaw === "number" && Number.isFinite(yaw)) {
@@ -48,7 +60,8 @@ function parseMessage(raw: string): ClientMessage | undefined {
       }
       break;
     case "inspect":
-    case "pickUpKey":
+    case "pickUpItem":
+    case "dropItem":
       if (typeof objectId === "string") return { type, objectId };
       break;
     case "submitCode":
@@ -56,6 +69,9 @@ function parseMessage(raw: string): ClientMessage | undefined {
       break;
     case "useKey":
       if (typeof objectId === "string" && typeof keyId === "string") return { type, objectId, keyId };
+      break;
+    case "insertPiece":
+      if (typeof objectId === "string" && typeof itemId === "string") return { type, objectId, itemId };
       break;
   }
 }
@@ -72,12 +88,33 @@ export class Sessions {
       peer.send({ type: "error", message: "Invalid message." });
       return;
     }
-    const fail = (reason: string) => peer.send({ type: "error", message: reason, request: message.type });
+    const fail = (reason: string, field?: "joinCode") => peer.send({ type: "error", message: reason, request: message.type, field });
     const binding = this.bindings.get(peer);
+    if (message.type === "recentSessionHosts") {
+      const hosts = message.tokens.map((token) => {
+        const participant = this.store.resume(token);
+        return participant ? participant.seat === 0 : null;
+      });
+      peer.send({ type: "recentSessionHosts", hosts });
+      return;
+    }
+    if (message.type === "deleteSession") {
+      const code = this.store.deleteOwnedSession(message.token);
+      if (!code) return fail("Only the session host can delete a saved session.");
+      const session = this.sessions.get(code);
+      this.sessions.delete(code);
+      const deleted = { type: "sessionDeleted", code } as const;
+      for (const { peer: recipient } of session?.players.values() ?? []) {
+        this.bindings.delete(recipient);
+        if (recipient !== peer) recipient.send(deleted);
+      }
+      peer.send(deleted);
+      return;
+    }
     if (message.type === "resume" || message.type === "join" || message.type === "create") {
       if (binding) return fail("You already joined a room.");
       if (message.type === "resume") {
-        const participant = /^[A-Za-z0-9_-]{32}$/.test(message.token) && this.store.resume(message.token);
+        const participant = isRejoinToken(message.token) && this.store.resume(message.token);
         const saved = participant && this.session(participant.code);
         if (!participant || !saved) return fail("This rejoin link is invalid.");
         this.attach(peer, saved, participant, message.token);
@@ -94,7 +131,7 @@ export class Sessions {
       }
       const code = message.code.trim().toUpperCase();
       const saved = this.session(code);
-      if (!saved) return fail("That join code was not found.");
+      if (!saved) return fail("That join code was not found.", "joinCode");
       const issued = this.store.join(code, name, saved.room.spawns.length);
       if (!issued) return fail("This session is full. Use your private link if you have already joined.");
       this.attach(peer, saved, issued.participant, issued.token);
@@ -102,7 +139,16 @@ export class Sessions {
     }
     if (!binding) return fail("Join a session first.");
     const { session, player } = binding;
+    const now = Date.now();
+    const expired = this.expireIfDue(session, now);
+    const duration = session.room.durationSeconds;
+    const waiting = duration !== undefined && session.progress.deadlineAt === undefined;
+    if (message.type === "start") {
+      if (waiting) this.updateProgress(session, { ...session.progress, deadlineAt: now + duration * 1000 });
+      return;
+    }
     if (message.type === "move") {
+      if (waiting || expired) return;
       const [x, y, z] = message.position;
       const { width, depth } = session.room.size;
       if (!session.progress.complete && y === 0 && x >= PLAYER_RADIUS - 0.001 && x <= width - PLAYER_RADIUS + 0.001 &&
@@ -113,13 +159,21 @@ export class Sessions {
       }
       return;
     }
-    const outcome = interact(session.room, session.progress, player.view.id, player.view.position, message);
+    if (waiting) return fail("Enter the room first.");
+    if (expired) return fail("Time is up.");
+    const outcome = interact(session.room, session.progress, player.view.id, player.view.position, message, player.view.yaw);
     if ("error" in outcome) return fail(outcome.error);
-    if ("note" in outcome) {
+    if (outcome.progress) this.updateProgress(session, outcome.progress);
+    if ("note" in outcome && outcome.note !== undefined) {
       peer.send({ type: "note", objectId: message.objectId, content: outcome.note });
-      return;
     }
-    this.updateProgress(session, outcome.progress);
+    if ("pickedUp" in outcome) {
+      const { id, name } = player.view;
+      const { id: objectId, type: objectType } = outcome.pickedUp;
+      for (const { peer: recipient } of session.players.values()) {
+        recipient.send({ type: "itemPickedUp", objectId, objectType, playerId: id, playerName: name });
+      }
+    }
   }
 
   disconnect(peer: Peer): void {
@@ -135,7 +189,9 @@ export class Sessions {
   }
 
   tick(): void {
+    const now = Date.now();
     for (const session of this.sessions.values()) {
+      this.expireIfDue(session, now);
       if (session.moved) this.sendPlayers(session);
     }
   }
@@ -148,6 +204,7 @@ export class Sessions {
   }
 
   private attach(peer: Peer, session: LiveSession, participant: Participant, token: string): void {
+    this.expireIfDue(session, Date.now());
     const { id, name, seat } = participant;
     const old = session.players.get(id);
     if (old) {
@@ -171,7 +228,7 @@ export class Sessions {
       type: "snapshot",
       code: session.code,
       rejoinToken: token,
-      room: { id: session.room.id, size: session.room.size },
+      room: { id: session.room.id, size: session.room.size, durationSeconds: session.room.durationSeconds },
       player: player.view,
       players: this.otherPlayers(session, id),
       state: viewState(session.room, session.progress, id),
@@ -188,6 +245,14 @@ export class Sessions {
     for (const { view, peer } of session.players.values()) {
       if (view.id !== except) peer.send({ type: "players", players: this.otherPlayers(session, view.id) });
     }
+  }
+
+  private expireIfDue(session: LiveSession, now: number): boolean {
+    const { complete, deadlineAt, expired } = session.progress;
+    if (!complete && !expired && deadlineAt !== undefined && now >= deadlineAt) {
+      this.updateProgress(session, { ...session.progress, expired: true });
+    }
+    return session.progress.expired === true;
   }
 
   private updateProgress(session: LiveSession, progress: Progress): void {

@@ -1,14 +1,14 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { OBJECT_TYPES, PLAYER_RADIUS } from "../shared/protocol.js";
-import type { ObjectType, RoomInfo, RoomSize, Vec3 } from "../shared/protocol.js";
+import type { LockType, ObjectType, RoomInfo, RoomSize, Vec3 } from "../shared/protocol.js";
 
 export interface Lock {
   kind: "lock";
   id: string;
   starting: boolean;
   requiredClues: string[];
-  mechanism: { type: "code-lock"; code: string } | { type: "key-lock" };
+  mechanism: { type: "code-lock"; code: string } | { type: Exclude<LockType, "code-lock"> };
   reveals?: string;
   completesRoom: boolean;
 }
@@ -29,6 +29,7 @@ export interface RoomObject {
   type: ObjectType;
   position: Vec3;
   rotation: Vec3;
+  canBePickedUp?: boolean;
   logic?: Lock | Clue | Key;
 }
 
@@ -94,16 +95,17 @@ function readLogic(raw: unknown, type: ObjectType, label: string): RoomObject["l
       ? undefined
       : { kind: "key", insideObjectId: string(logic.insideObjectId, `${label}.insideObjectId`) };
   }
+  if (type === "puzzle-piece") throw new Error(`${label} is unsupported on a puzzle piece`);
   const mechanism = fields(logic.mechanism, `${label}.mechanism`);
   let parsedMechanism: Lock["mechanism"];
   if (mechanism.type === "code-lock") {
     const code = string(mechanism.code, `${label}.mechanism.code`);
     if (!/^\d+$/.test(code)) throw new Error(`${label}.mechanism.code must contain only digits`);
     parsedMechanism = { type: "code-lock", code };
-  } else if (mechanism.type === "key-lock") {
-    parsedMechanism = { type: "key-lock" };
+  } else if (mechanism.type === "key-lock" || mechanism.type === "item-socket") {
+    parsedMechanism = { type: mechanism.type };
   } else {
-    throw new Error(`${label}.mechanism.type must be code-lock or key-lock`);
+    throw new Error(`${label}.mechanism.type must be code-lock, key-lock, or item-socket`);
   }
   return {
     kind: "lock",
@@ -129,6 +131,7 @@ function readObject(raw: unknown, size: RoomSize): RoomObject {
     type,
     position,
     rotation: location.rotation === undefined ? [0, 0, 0] : vector(location.rotation, `${id}.rotation`),
+    canBePickedUp: item.canBePickedUp === undefined ? undefined : boolean(item.canBePickedUp, `${id}.canBePickedUp`),
     logic: readLogic(item.logic, type, `${id}.logic`),
   };
 }
@@ -148,6 +151,7 @@ function validateReferences(room: RoomDefinition): void {
     if (objects.has(puzzleId)) throw new Error(`puzzle ID ${puzzleId} is also an object ID`);
   }
   const assignedKeys = new Set<string>();
+  const assignedPieces = new Set<string>();
   for (const object of room.objects) {
     const logic = object.logic;
     if (logic?.kind === "key" && objects.get(logic.insideObjectId)?.logic?.kind !== "lock") {
@@ -159,13 +163,21 @@ function validateReferences(room: RoomDefinition): void {
       if (requiredClues.length < 1 || requiredClues.some((id) => objects.get(id)?.logic?.kind !== "clue")) {
         throw new Error(`${logic.id} must reference at least one document or surface marking`);
       }
-    } else {
+    } else if (mechanism.type === "key-lock") {
       const [keyId] = requiredClues;
       if (requiredClues.length !== 1 || objects.get(keyId)?.type !== "key") {
         throw new Error(`${logic.id} must reference exactly one key`);
       }
       if (assignedKeys.has(keyId)) throw new Error(`key ${keyId} belongs to more than one lock`);
       assignedKeys.add(keyId);
+    } else {
+      const [pieceId] = requiredClues;
+      const piece = objects.get(pieceId);
+      if (requiredClues.length !== 1 || piece?.type !== "puzzle-piece" || piece.canBePickedUp === false) {
+        throw new Error(`${logic.id} must reference exactly one collectible puzzle piece`);
+      }
+      if (assignedPieces.has(pieceId)) throw new Error(`puzzle piece ${pieceId} belongs to more than one socket`);
+      assignedPieces.add(pieceId);
     }
     if (reveals && !puzzleIds.has(reveals) && objects.get(reveals)?.logic?.kind !== "clue") {
       throw new Error(`${logic.id} reveals an unknown puzzle or clue ${reveals}`);
@@ -193,7 +205,14 @@ export function readRoom(raw: unknown): RoomDefinition {
   });
   if (spawns.length === 0) throw new Error("room must have at least one spawn");
   const objects = list(data.objects, "objects").map((item) => readObject(item, size));
-  const room = { id, size, spawns, objects };
+  const room: RoomDefinition = { id, size, spawns, objects };
+  if (data.durationSeconds !== undefined) {
+    const duration = dimension(data.durationSeconds, "durationSeconds");
+    if (!Number.isSafeInteger(duration) || !Number.isSafeInteger(Date.now() + duration * 1000)) {
+      throw new Error("durationSeconds must be a whole number within the supported timer range");
+    }
+    room.durationSeconds = duration;
+  }
   validateReferences(room);
   return room;
 }

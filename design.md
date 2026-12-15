@@ -35,6 +35,8 @@ At zero rotation, an object's front faces positive Z.
 
 Use compact, contextual prompts during play so players can see the room. [OpenAI Game UI Frontend skill](https://github.com/openai/plugins/blob/main/plugins/game-studio/skills/game-ui-frontend/SKILL.md)
 
+Show the inventory in a row of nine numbered, transparent slots at the bottom of the screen. Use a thicker outline on the active slot and show its item model near the lower-right edge of the room view. Use simple menus with raised buttons and show clues on paper cards when reading them or opening the journal.
+
 ## Implementation
 
 ### Browser and server
@@ -55,7 +57,9 @@ When themes are added, apply decorative textures as they finish loading and use 
 
 ### Joining and rejoining
 
-The host creates a session and shares a short join code. Each player enters a display name and receives a private rejoin link for their player identity. The room's spawn count sets the number of participants. Each participant keeps their assigned spawn slot while disconnected, so they can always rejoin. The browser uses the private link on refresh, and players can save it to reopen the session later.
+The host creates a session and shares a short join code or an invite link. An invite link fills in the code on the lobby form. The guest enters a display name and joins. The session menu offers a separate private rejoin link for each player identity. Save that link to resume from another browser.
+
+The room's spawn count sets the number of participants. Each participant keeps their assigned spawn slot while disconnected, so they can always rejoin. On the same browser profile, **Recent sessions** lists each saved identity with its room, player name, and code. **Resume** uses that player's saved link. Refreshing an open room also uses the private link.
 
 Sessions have no inactivity timeout. Store the join code, room definition used at creation, player identities and spawn assignments, and puzzle state in SQLite. This lets players rejoin with progress intact after everyone leaves, after a server restart, or after the room JSON is edited. A returning player starts at their assigned spawn. Completed sessions remain accessible and show their final state.
 
@@ -63,18 +67,22 @@ Sessions have no inactivity timeout. Store the join code, room definition used a
 
 On join or rejoin, send a snapshot with the room view, current puzzle state, and connected players. Afterwards, relay player positions and facing independently of puzzle updates. The server checks movement against the room bounds and uses the latest accepted position to check interaction range.
 
-The browser sends actions such as `inspect`, `submitCode`, `pickUpKey`, and `useKey`, each targeting an object. The server checks interaction range, object or puzzle availability, and any required key ownership. Apply each successful puzzle change to the shared state in one SQLite transaction, then broadcast the updated puzzle state to all players. If two players try to pick up the same key, the first accepted pickup gets it.
+The crosshair selects objects within reach. Give notes and keys a small margin around the aim point and highlight the selected target. An object must be visible and within reach to get the extra margin.
 
+The browser sends actions such as `inspect`, `submitCode`, `pickUpItem`, and `useKey`, each targeting an object. The server checks interaction range, object or puzzle availability, and any required key ownership. Apply each successful puzzle change to the shared state in one SQLite transaction, then broadcast the updated puzzle state to all players. If two players try to pick up the same object, the first accepted pickup gets it.
+
+- Reading or collecting a clue adds it once to the team's clue journal. Any player can reopen those clues with **J** or the journal button. Save discoveries with the rest of the session so the journal is available after a rejoin or restart.
 - For a code lock, `requiredClues` links the lock to the clues that explain its answer. Any player can submit the code once the lock is available, even if another player read the clue. The server compares the exact digit string.
-- Opening a container makes any key inside accessible. A picked-up key is held by one player, who can use it on the matching lock. V1 supports pickup and use. If the holder disconnects, the unused key returns to its pickup spot. At server startup, return any keys that were still held when the server stopped.
+- Opening a container makes any key inside accessible. A pickup puts the object in the holder's inventory, removes it from the room for everyone, and tells the team who picked it up. The bar displays the first nine items in pickup order. Press **1–9** or click a slot to select it, then press **E** at a lock to use the selected key. With an empty slot selected, **E** uses the only held key or opens a picker if the player holds multiple keys. The picker can include keys beyond the first nine items. A full inventory can still take keys and read clues. Held items return to their pickup spots on disconnect or server restart.
 - Solving a lock opens its object and activates its `reveals` target, if present. Opening the example safe exposes the key and activates the exit puzzle. Unlocking the exit completes the room for everyone immediately.
 
 ## First milestone
 
 1. Load the example room from JSON. Verify that the loading screen shows **Enter room** once the scene is ready, then walk around with first-person controls and collision.
-2. Create a session in one browser tab and join it from a second tab. Verify that both players see each other move and can read each other's names.
-3. Have one player inspect the note and the other enter `0427`. Verify that both see the safe open and the key appear. Have a player pick up the key, disconnect, and rejoin. Verify that the safe stays open and the key returns to the safe.
-4. Close both tabs and restart the server before using the key. Reopen both private links, verify that the safe is still open, and use the key on the exit. Verify that both tabs show completion and that a later rejoin still shows the completed room.
+2. Create a session in one browser tab and open its invite link in a second tab. Verify that the join code is filled in and that both players see each other's movements and names.
+3. Have one player inspect the note with the aim point slightly off its edge. Have the other read it from the journal and enter `0427`. Verify that both see the safe open and the key appear. Pick up the key and verify that it appears in the holder's inventory, both players see who took it, and pressing **1–9** highlights the corresponding slot.
+4. Have the key holder return to the lobby and select **Resume**. Verify that the safe stays open, the key returns to the safe, and the discovered clue stays in the journal.
+5. Close both tabs and restart the server before using the key. Rejoin the two identities from **Recent sessions** or their private links. Verify that the safe and journal persisted, unlock the exit, and confirm that a later rejoin shows the completed room.
 
 ## Leave for later
 

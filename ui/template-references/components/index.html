@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Escape Room · Component sheet</title>
+  <link rel="stylesheet" href="../reference.css">
+  <style>
+    .sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .specimen { display: grid; align-content: start; gap: 1rem; padding: clamp(1rem, 3vw, 1.5rem); background: var(--paper); border: 1px solid var(--border); border-radius: 0.45rem; }
+    .wide { grid-column: 1 / -1; }
+    .states, .swatches { display: flex; flex-wrap: wrap; gap: 0.8rem 1rem; }
+    .state { display: grid; justify-items: start; gap: 0.48rem; }
+    figcaption { color: var(--muted-ink); font-size: 0.875rem; }
+    .swatch { display: grid; gap: 0.18rem; min-width: 6rem; color: var(--muted-ink); }
+    .swatch span { height: 1.9rem; border: 1px solid var(--border); border-radius: 0.24rem; }
+    .swatch code { font-size: 0.77rem; }
+    .field + .field { margin-top: 0.15rem; }
+    .example-panel { width: 100%; padding: 0.9rem; }
+    .inventory-samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .inventory-samples figure { min-width: 0; }
+    .slot-backdrop { display: grid; place-items: center; min-height: 6rem; margin-bottom: 0.45rem; padding: 0.85rem; border: 1px solid var(--border); border-radius: 0.3rem; }
+    .slot-backdrop.light { background: #e7cfad; }
+    .slot-backdrop.dark { background: var(--walnut); }
+    @media (max-width: 760px) {
+      .sheet, .inventory-samples { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="reference-page" id="component-sheet">
+    <header class="reference-header">
+      <h1>Escape Room component sheet</h1>
+      <nav aria-label="Reference pack">
+        <a href="../screens/index.html">Screen examples</a>
+        <a href="../palette.md">Palette</a>
+        <a href="../mood-board/autumn-archive.png">Mood board</a>
+      </nav>
+      <div class="swatches" aria-label="Base palette">
+        <div class="swatch"><span style="background:var(--paper)"></span>Paper <code>#FFFAF0</code></div>
+        <div class="swatch"><span style="background:var(--walnut)"></span>Walnut <code>#38251D</code></div>
+        <div class="swatch"><span style="background:var(--primary)"></span>Burnt orange <code>#8C3C1C</code></div>
+        <div class="swatch"><span style="background:var(--danger)"></span>Brick red <code>#8C302A</code></div>
+        <div class="swatch"><span style="background:var(--brass)"></span>Brass <code>#C28C57</code></div>
+      </div>
+    </header>
+
+    <div class="sheet">
+      <section class="specimen wide">
+        <h2>Buttons</h2>
+        <div class="states">
+          <figure class="state"><button class="control"><span aria-hidden="true">→</span> Enter room</button><figcaption>Primary</figcaption></figure>
+          <figure class="state"><button class="control" data-preview="hover"><span aria-hidden="true">→</span> Enter room</button><figcaption>Hover</figcaption></figure>
+          <figure class="state"><button class="control" data-preview="pressed"><span aria-hidden="true">→</span> Enter room</button><figcaption>Pressed</figcaption></figure>
+          <figure class="state"><button class="control" data-preview="focus"><span aria-hidden="true">→</span> Enter room</button><figcaption>Keyboard focus</figcaption></figure>
+          <figure class="state"><button class="control" disabled><span aria-hidden="true">→</span> Enter room</button><figcaption>Disabled</figcaption></figure>
+          <figure class="state"><button class="control secondary">Resume</button><figcaption>Secondary</figcaption></figure>
+          <figure class="state"><button class="control danger">Delete session</button><figcaption>Destructive</figcaption></figure>
+        </div>
+      </section>
+
+      <section class="specimen">
+        <h2>Fields</h2>
+        <div class="field"><label for="example-name">Display name</label><input id="example-name" value="Alex"></div>
+        <div class="field"><label for="example-room">Room</label><select id="example-room" data-preview="focus"><option>Midnight Archive</option><option>First Room</option></select></div>
+        <div class="field"><label for="example-code">Join code</label><input id="example-code" value="ZZZZZZ" aria-invalid="true" aria-describedby="example-code-error"><p id="example-code-error">That join code was not found.</p></div>
+      </section>
+
+      <section class="specimen">
+        <h2>Dialog and timer</h2>
+        <div class="panel example-panel">
+          <div class="panel-title">
+            <h3>Session</h3>
+            <button class="control secondary close" aria-label="Close session"><span aria-hidden="true">×</span></button>
+          </div>
+          <div class="inline-controls">
+            <p class="timer">12:48</p>
+            <p class="timer urgent"><span>Time low</span> 0:43</p>
+          </div>
+          <div class="panel-actions">
+            <button class="control secondary">Clue journal</button>
+            <button class="control secondary">Return to lobby</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="specimen wide">
+        <h2>Transparent inventory</h2>
+        <div class="inventory-samples">
+          <figure>
+            <div class="slot-backdrop light"><div class="slots" role="group" aria-label="Inventory over a light surface"></div></div>
+            <figcaption>Light surface</figcaption>
+          </figure>
+          <figure>
+            <div class="slot-backdrop dark"><div class="slots" role="group" aria-label="Inventory over a dark surface"></div></div>
+            <figcaption>Dark surface</figcaption>
+          </figure>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>
+    for (const bar of document.querySelectorAll(".slots")) {
+      for (let number = 1; number <= 9; number++) {
+        const item = number === 1 ? "Exit key" : number === 2 ? "Brass key" : "";
+        const button = document.createElement("button");
+        button.className = "slot";
+        button.setAttribute("aria-label", "Slot " + number + ", " + (item || "empty"));
+        button.setAttribute("aria-pressed", String(number === 2));
+        const label = document.createElement("span");
+        label.className = "slot-number";
+        label.setAttribute("aria-hidden", "true");
+        label.textContent = String(number);
+        button.append(label);
+        if (item) {
+          const icon = document.createElement("span");
+          icon.className = "key-mark";
+          icon.setAttribute("aria-hidden", "true");
+          button.append(icon);
+        }
+        button.addEventListener("click", () => {
+          bar.querySelector('[aria-pressed="true"]').setAttribute("aria-pressed", "false");
+          button.setAttribute("aria-pressed", "true");
+        });
+        bar.append(button);
+      }
+    }
+  </script>
+</body>
+</html>

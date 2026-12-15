@@ -13,6 +13,7 @@
       {
         "id": "safe-code-note",
         "type": "document",
+        "canBePickedUp": true,
         "location": { "position": [2, 0.01, 2], "rotation": [-90, 0, 0] },
         "logic": {
           "starting": true,
@@ -64,11 +65,14 @@ The top-level array contains room definitions. Each room has a unique `id`, its 
 
 Each object has an `id`, a `type`, and a `location`. The type supplies its default shape, collision, and interactions. An object can omit `logic` if it needs no custom behavior. Object and puzzle IDs are unique within each room, and their references stay within that room.
 
+Set the optional `canBePickedUp` boolean to `true` for collectibles such as loose notes and to `false` for objects that should stay in place. Keys and `puzzle-piece` objects can be picked up by default. A collected object moves to the holder's inventory and disappears from the room for everyone.
+
 ## Object logic
 
-- A `document` or `surface-marking` uses its object ID as the clue ID. Its `logic` defines its `content` and whether it is available at the start.
-- A key with `insideObjectId` becomes accessible when its container opens.
-- A lock is defined by the `logic` of the object it controls. The lock has its own puzzle ID, starting availability, required clues or key, and mechanism. A code lock checks the exact digit string. A key lock checks the key the player uses.
+- A `document` or `surface-marking` uses its object ID as the clue ID. Its `logic` defines its `content` and whether it is available at the start. The session adds an available clue to the shared journal the first time any player reads or collects it.
+- A key with `insideObjectId` becomes accessible when its container opens. Picking up the key tells the team who holds it. The holder can use it on its matching lock.
+- A lock is defined by the `logic` of the object it controls. The lock has its own puzzle ID, starting availability, required object IDs, and mechanism. A code lock checks the exact digit string. A key lock checks the key the player uses.
+- Use `"mechanism": { "type": "item-socket" }` on a prop, safe, or door to open it with a selected puzzle piece. List exactly one collectible `puzzle-piece` object ID in `requiredClues`. Each piece fits a single socket and stays in the socket once inserted.
 - Solving a lock opens its object. Its optional `reveals` names one clue object or puzzle to make available. A solved puzzle with `completesRoom` set to `true` ends the room for all players.
 
 In this example, the note gives the safe code. Opening the safe makes the key accessible and reveals the exit puzzle. Using the key on the exit door completes the room.

@@ -1,12 +1,17 @@
 import * as THREE from "three";
-import { INTERACTION_RANGE, PLAYER_RADIUS } from "../shared/protocol.js";
+import { PLAYER_RADIUS } from "../shared/protocol.js";
 import type { ObjectView, PlayerView, RoomInfo, Vec3 } from "../shared/protocol.js";
+import { InteractionTargeting } from "./interaction-targeting.js";
 import { createMaterials, createObjectMesh, createRoomShell, DOOR_SIZE, makeNameLabel, PROP_SIZE, SAFE_SIZE } from "./room-meshes.js";
 
 interface SceneHandlers {
   move: (position: Vec3, yaw: number) => void;
   target: (object: ObjectView | undefined) => void;
   interact: () => void;
+  dropHeldItem: () => void;
+  selectInventorySlot: (index: number) => void;
+  inspectHeldItem: () => void;
+  journal: () => void;
   pause: () => void;
 }
 
@@ -22,26 +27,38 @@ interface RemotePlayer {
   yaw: number;
 }
 
+interface HeldItem {
+  mesh: THREE.Group;
+  signature: string;
+  center: THREE.Vector3;
+  size: THREE.Vector3;
+  type: ObjectView["type"];
+  localCenter: THREE.Vector3;
+}
+
 const EYE_HEIGHT = 1.58;
 const WALK_SPEED = 2.25;
 const MOVE_INTERVAL = 65;
+const inspectionRight = new THREE.Vector3(1, 0, 0);
 const movementKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]);
 
 export class RoomScene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(68, 1, 0.025, 128);
+  private readonly heldScene = new THREE.Scene();
+  private readonly heldCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 256);
   private readonly renderer: THREE.WebGLRenderer;
   private readonly shell: THREE.Group;
   private readonly materials = createMaterials();
   private readonly objects = new Map<string, RoomObject>();
   private readonly pickable = new Map<THREE.Object3D, ObjectView>();
   private readonly players = new Map<string, RemotePlayer>();
-  private readonly ray = new THREE.Raycaster();
-  private readonly crosshair = new THREE.Vector2();
+  private readonly targeting = new InteractionTargeting();
   private readonly feet = new THREE.Vector3();
   private readonly lastSent = new THREE.Vector3();
   private readonly keys = new Set<string>();
   private readonly events = new AbortController();
+  private readonly inventoryHudObserver = new ResizeObserver(() => this.positionHeldItem());
   private yaw: number;
   private pitch = 0;
   private lastYaw: number;
@@ -50,12 +67,22 @@ export class RoomScene {
   private frameId = 0;
   private enabled = false;
   private pointerLocked = false;
+  private highlighted: RoomObject | undefined;
+  private heldItem: HeldItem | undefined;
+  private inspection: HTMLElement | undefined;
   private drag: { id: number; x: number; y: number } | undefined;
 
-  constructor(private readonly viewport: HTMLElement, private readonly room: RoomInfo, player: PlayerView, private readonly handlers: SceneHandlers) {
+  constructor(
+    private readonly viewport: HTMLElement,
+    private readonly inventoryHud: HTMLElement,
+    private readonly room: RoomInfo,
+    player: PlayerView,
+    private readonly handlers: SceneHandlers,
+  ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x211915);
+    this.renderer.autoClear = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.setAttribute("aria-label", "First-person room view");
     this.viewport.append(this.renderer.domElement);
@@ -64,16 +91,19 @@ export class RoomScene {
     const directional = new THREE.DirectionalLight(0xffefe2, 1.35);
     directional.position.set(-3, 7, 2);
     this.scene.add(light, directional);
+    this.heldScene.add(light.clone(), directional.clone());
+    this.heldCamera.position.z = 128;
     this.shell = createRoomShell(room.size, this.materials);
     this.scene.add(this.shell);
+    this.shell.updateMatrixWorld(true);
     this.feet.set(...player.position);
     this.lastSent.copy(this.feet);
     this.feet.x = this.clampSpawn(this.feet.x, room.size.width);
     this.feet.z = this.clampSpawn(this.feet.z, room.size.depth);
     this.yaw = player.yaw;
     this.lastYaw = this.yaw;
-    this.ray.far = INTERACTION_RANGE;
     this.resize();
+    this.inventoryHudObserver.observe(this.inventoryHud);
     this.updateCamera();
     this.bindInput();
     this.frameId = requestAnimationFrame(this.render);
@@ -90,9 +120,59 @@ export class RoomScene {
       this.removeObject(view.id);
       const mesh = createObjectMesh(view, this.materials);
       this.scene.add(mesh);
+      mesh.updateMatrixWorld(true);
       this.pickable.set(mesh, view);
       this.objects.set(view.id, { view, signature, mesh });
     }
+  }
+
+  setHeldItem(item: ObjectView | undefined) {
+    const signature = item && JSON.stringify(item);
+    if (this.heldItem?.signature === signature) return;
+    if (this.heldItem) this.disposeMesh(this.heldItem.mesh);
+    this.heldItem = undefined;
+    if (!item || signature === undefined) return;
+
+    const mesh = createObjectMesh(item, this.materials);
+    mesh.position.set(0, 0, 0);
+    this.poseHeldItem(mesh, item.type);
+    const bounds = new THREE.Box3().setFromObject(mesh, true);
+    if (bounds.isEmpty()) {
+      this.disposeMesh(mesh);
+      return;
+    }
+    const center = bounds.getCenter(new THREE.Vector3());
+    this.heldItem = {
+      mesh,
+      signature,
+      center,
+      size: bounds.getSize(new THREE.Vector3()),
+      type: item.type,
+      localCenter: center.clone().applyQuaternion(mesh.quaternion.clone().invert()),
+    };
+    if (this.inspection) this.poseInspectedItem();
+    this.heldScene.add(mesh);
+    this.positionHeldItem();
+  }
+
+  setInspection(container?: HTMLElement) {
+    if (this.inspection === container) return;
+    this.inspection = container;
+    this.drag = undefined;
+    const canvas = this.renderer.domElement;
+    if (container) {
+      this.poseInspectedItem();
+      container.append(canvas);
+      canvas.tabIndex = 0;
+      canvas.setAttribute("aria-label", "Item model. Use arrow keys to rotate.");
+      canvas.focus();
+    } else {
+      if (this.heldItem) this.poseHeldItem(this.heldItem.mesh, this.heldItem.type);
+      this.viewport.append(canvas);
+      canvas.removeAttribute("tabindex");
+      canvas.setAttribute("aria-label", "First-person room view");
+    }
+    this.resize();
   }
 
   updatePlayers(views: PlayerView[]) {
@@ -126,13 +206,16 @@ export class RoomScene {
 
   enable(capture: boolean) {
     this.enabled = true;
+    this.positionHeldItem();
     if (capture) this.capturePointer();
   }
 
   disable() {
     this.enabled = false;
+    this.pointerLocked = false;
     this.keys.clear();
     this.drag = undefined;
+    this.highlight(undefined);
     if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
   }
 
@@ -145,27 +228,17 @@ export class RoomScene {
   }
 
   lookingAt() {
-    this.ray.setFromCamera(this.crosshair, this.camera);
-    const hits = this.ray.intersectObjects([...this.pickable.keys()], true);
-    let mesh: THREE.Object3D | null = hits[0]?.object ?? null;
-    while (mesh) {
-      const object = this.pickable.get(mesh);
-      if (object && Math.hypot(
-        this.feet.x - object.position[0],
-        this.feet.y - object.position[1],
-        this.feet.z - object.position[2],
-      ) <= INTERACTION_RANGE) return object;
-      mesh = mesh.parent;
-    }
-    return undefined;
+    return this.targeting.find(this.camera, this.feet, this.shell, this.pickable);
   }
 
   dispose() {
     this.disable();
     this.events.abort();
+    this.inventoryHudObserver.disconnect();
     cancelAnimationFrame(this.frameId);
     for (const id of this.objects.keys()) this.removeObject(id);
     for (const id of this.players.keys()) this.removePlayer(id);
+    this.setHeldItem(undefined);
     this.disposeMesh(this.shell);
     for (const material of Object.values(this.materials)) material.dispose();
     this.renderer.dispose();
@@ -180,6 +253,7 @@ export class RoomScene {
   private removeObject(id: string) {
     const object = this.objects.get(id);
     if (!object) return;
+    if (object === this.highlighted) this.highlight(undefined);
     this.pickable.delete(object.mesh);
     this.objects.delete(id);
     this.disposeMesh(object.mesh);
@@ -190,6 +264,25 @@ export class RoomScene {
     if (!player) return;
     this.players.delete(id);
     this.disposeMesh(player.mesh);
+  }
+
+  private highlight(target: ObjectView | undefined) {
+    const next = target?.type === "document" || target?.type === "key" || target?.type === "puzzle-piece"
+      ? this.objects.get(target.id) : undefined;
+    if (this.highlighted === next) return;
+    this.setHighlightMaterial(this.highlighted, false);
+    this.setHighlightMaterial(next, true);
+    this.highlighted = next;
+  }
+
+  private setHighlightMaterial(object: RoomObject | undefined, active: boolean) {
+    if (!object) return;
+    const { key, highlightedKey, paper, highlightedPaper } = this.materials;
+    const [normal, selected] = object.view.type === "document" ? [paper, highlightedPaper] : [key, highlightedKey];
+    const from = active ? normal : selected;
+    object.mesh.traverse((mesh) => {
+      if (mesh instanceof THREE.Mesh && mesh.material === from) mesh.material = active ? selected : normal;
+    });
   }
 
   private disposeMesh(mesh: THREE.Group) {
@@ -235,12 +328,37 @@ export class RoomScene {
       } else if (event.code === "KeyE" && !event.repeat) {
         event.preventDefault();
         this.handlers.interact();
+      } else if (event.code === "KeyQ" && !event.repeat) {
+        event.preventDefault();
+        this.handlers.dropHeldItem();
+      } else if (event.code === "KeyJ" && !event.repeat) {
+        event.preventDefault();
+        this.handlers.journal();
+      } else if (event.code === "Space" && !event.repeat) {
+        if (event.target instanceof HTMLButtonElement && !this.inventoryHud.contains(event.target)) return;
+        event.preventDefault();
+        this.handlers.inspectHeldItem();
+      } else if (/^Digit[1-9]$/.test(event.code) && !event.repeat) {
+        event.preventDefault();
+        this.handlers.selectInventorySlot(Number(event.code.slice(-1)) - 1);
       } else if (event.code === "Escape" && !this.pointerLocked) {
         this.handlers.pause();
       }
     }, options);
     document.addEventListener("keyup", (event) => this.keys.delete(event.code), options);
+    canvas.addEventListener("keydown", (event) => {
+      if (!this.inspection || !event.code.startsWith("Arrow")) return;
+      event.preventDefault();
+      const horizontal = Number(event.code === "ArrowRight") - Number(event.code === "ArrowLeft");
+      const vertical = Number(event.code === "ArrowDown") - Number(event.code === "ArrowUp");
+      this.rotateInspectedItem(horizontal * 0.18, vertical * 0.18);
+    }, options);
     canvas.addEventListener("pointerdown", (event) => {
+      if (this.inspection && event.button === 0 && event.isPrimary) {
+        this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        canvas.setPointerCapture(event.pointerId);
+        return;
+      }
       if (!this.enabled || event.button !== 0) return;
       if (this.pointerLocked) {
         this.handlers.interact();
@@ -251,8 +369,11 @@ export class RoomScene {
       }
     }, options);
     canvas.addEventListener("pointermove", (event) => {
-      if (!this.enabled || !this.drag || this.drag.id !== event.pointerId) return;
-      this.look(event.clientX - this.drag.x, event.clientY - this.drag.y);
+      if (!this.drag || this.drag.id !== event.pointerId) return;
+      const horizontal = event.clientX - this.drag.x;
+      const vertical = event.clientY - this.drag.y;
+      if (this.inspection) this.rotateInspectedItem(horizontal * 0.01, vertical * 0.01);
+      else if (this.enabled) this.look(horizontal, vertical);
       this.drag.x = event.clientX;
       this.drag.y = event.clientY;
     }, options);
@@ -279,12 +400,69 @@ export class RoomScene {
   }
 
   private resize = () => {
-    const width = Math.max(1, this.viewport.clientWidth);
-    const height = Math.max(1, this.viewport.clientHeight);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    const container = this.inspection ?? this.viewport;
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    if (!this.inspection) {
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+    }
+    this.heldCamera.left = -width / 2;
+    this.heldCamera.right = width / 2;
+    this.heldCamera.top = height / 2;
+    this.heldCamera.bottom = -height / 2;
+    this.heldCamera.updateProjectionMatrix();
+    this.positionHeldItem();
     this.renderer.setSize(width, height, false);
   };
+
+  private poseHeldItem(mesh: THREE.Group, type: ObjectView["type"]) {
+    mesh.rotation.set(-0.18, 0.3, type === "key" ? -1.9 : -0.12);
+  }
+
+  private poseInspectedItem() {
+    this.heldItem?.mesh.rotation.set(-0.12, 0.22, 0);
+  }
+
+  private rotateInspectedItem(horizontal: number, vertical: number) {
+    if (!this.heldItem) return;
+    const { mesh } = this.heldItem;
+    mesh.rotateOnWorldAxis(THREE.Object3D.DEFAULT_UP, horizontal);
+    mesh.rotateOnWorldAxis(inspectionRight, vertical);
+    this.positionHeldItem();
+  }
+
+  private positionHeldItem() {
+    if (!this.heldItem) return;
+    const { mesh, center, size, type } = this.heldItem;
+    const { right, bottom } = this.heldCamera;
+    const width = right * 2;
+    const height = -bottom * 2;
+    if (this.inspection) {
+      const scale = Math.min(220, width * 0.75, height * 0.8) / size.length();
+      mesh.visible = true;
+      mesh.scale.setScalar(scale);
+      mesh.position.copy(this.heldItem.localCenter).applyQuaternion(mesh.quaternion).multiplyScalar(-scale);
+      return;
+    }
+    const maxSize = Math.min(type === "key" ? 76 : 96, width * 0.2, height * 0.15);
+    const preferredScale = maxSize / Math.max(size.x, size.y, size.z);
+    const rightInset = THREE.MathUtils.clamp(width * 0.07, 12, 144);
+    const viewport = this.viewport.getBoundingClientRect();
+    const hud = this.inventoryHud.getBoundingClientRect();
+    const gap = 12;
+    const modelRight = viewport.right - rightInset;
+    const modelLeft = modelRight - size.x * preferredScale;
+    let bottomInset = Math.min(height * 0.31, Math.max(84, height * 0.13));
+    if (hud.height > 0 && modelLeft < hud.right + gap && modelRight > hud.left - gap) {
+      bottomInset = Math.max(bottomInset, viewport.bottom - hud.top + gap);
+    }
+    const scale = Math.min(preferredScale, Math.max(0, height - bottomInset - gap) / size.y);
+    mesh.visible = scale > 0;
+    mesh.scale.setScalar(scale);
+    mesh.position.set(right - rightInset - size.x * scale / 2, bottom + bottomInset + size.y * scale / 2, 0);
+    mesh.position.addScaledVector(center, -scale);
+  }
 
   private updateCamera() {
     this.camera.position.copy(this.feet);
@@ -353,8 +531,19 @@ export class RoomScene {
       const difference = player.yaw - player.mesh.rotation.y;
       player.mesh.rotation.y += Math.atan2(Math.sin(difference), Math.cos(difference)) * weight;
     }
-    this.renderer.render(this.scene, this.camera);
-    if (this.enabled) this.handlers.target(this.lookingAt());
+    if (this.enabled) {
+      const target = this.lookingAt();
+      this.highlight(target);
+      this.handlers.target(target);
+    }
+    this.renderer.clear();
+    if (this.inspection) this.renderer.render(this.heldScene, this.heldCamera);
+    else this.renderer.render(this.scene, this.camera);
+    if (!this.inspection && this.enabled && this.heldItem) {
+      // Keep nearby room geometry from clipping the model the player is holding.
+      this.renderer.clearDepth();
+      this.renderer.render(this.heldScene, this.heldCamera);
+    }
     this.frameId = requestAnimationFrame(this.render);
   };
 }

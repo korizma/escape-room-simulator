@@ -76,7 +76,8 @@ export class SessionStore {
   get(code: string): SavedSession | undefined {
     const row = this.db.prepare("SELECT room, progress FROM sessions WHERE code = ?").get(code);
     if (!row) return;
-    return { code, room: JSON.parse(String(row.room)), progress: JSON.parse(String(row.progress)) };
+    const progress = JSON.parse(String(row.progress)) as Omit<Progress, "inspected"> & { inspected?: string[] };
+    return { code, room: JSON.parse(String(row.room)), progress: { ...progress, inspected: progress.inspected ?? [] } };
   }
 
   join(code: string, name: string, capacity: number): IssuedParticipant | undefined {
@@ -94,6 +95,17 @@ export class SessionStore {
     const row = this.db.prepare("SELECT id, code, name, seat FROM participants WHERE token_hash = ?").get(digest(token));
     if (!row) return;
     return { id: String(row.id), code: String(row.code), name: String(row.name), seat: Number(row.seat) };
+  }
+
+  deleteOwnedSession(token: string): string | undefined {
+    return this.transaction(() => {
+      const participant = this.resume(token);
+      if (participant?.seat !== 0) return;
+      const { code } = participant;
+      this.db.prepare("DELETE FROM participants WHERE code = ?").run(code);
+      this.db.prepare("DELETE FROM sessions WHERE code = ?").run(code);
+      return code;
+    });
   }
 
   save(code: string, progress: Progress): void {

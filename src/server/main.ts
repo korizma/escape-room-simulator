@@ -22,9 +22,10 @@ export function createGameServer({ database, rooms: roomDirectory }: ServerOptio
   const staticFiles = new Map([
     ["/", ["public/index.html", "text/html; charset=utf-8"]],
     ["/styles.css", ["public/styles.css", "text/css; charset=utf-8"]],
+    ["/fonts/Kalam-Regular.ttf", ["public/fonts/Kalam-Regular.ttf", "font/ttf"]],
     ["/main.js", ["dist/browser/main.js", "text/javascript; charset=utf-8"]],
   ]);
-  const roomList = JSON.stringify({ rooms: [...rooms.values()].map(({ id, size }) => ({ id, size })) });
+  const roomList = JSON.stringify({ rooms: [...rooms.values()].map(({ id, size, durationSeconds }) => ({ id, size, durationSeconds })) });
   const server = createServer((request, response) => {
     const path = request.url?.split("?", 1)[0] ?? "";
     if (request.method !== "GET" && request.method !== "HEAD") {

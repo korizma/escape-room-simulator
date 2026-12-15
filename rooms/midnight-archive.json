@@ -1,0 +1,198 @@
+[
+  {
+    "id": "midnight-archive",
+    "durationSeconds": 900,
+    "size": { "width": 10, "depth": 8, "height": 3.2 },
+    "spawns": [
+      { "position": [4.3, 0, 1.1] },
+      { "position": [5.7, 0, 1.1] },
+      { "position": [4.3, 0, 2.2] },
+      { "position": [5.7, 0, 2.2] }
+    ],
+    "objects": [
+      {
+        "id": "handover-desk",
+        "type": "prop",
+        "location": { "position": [5, 0, 3.15] }
+      },
+      {
+        "id": "night-shift-handover",
+        "type": "document",
+        "canBePickedUp": true,
+        "location": { "position": [5, 0.754, 3.04], "rotation": [-90, 0, 0] },
+        "logic": {
+          "starting": true,
+          "content": "Midnight Archive\n\nThe exit key is in the release cabinet. The release instructions are inside the transfer safe. Start at Intake and Dispatch. Both drawers contain transfer paperwork."
+        }
+      },
+      {
+        "id": "intake-sign",
+        "type": "surface-marking",
+        "location": { "position": [1.75, 1.55, 0.025] },
+        "logic": { "starting": true, "content": "INTAKE" }
+      },
+      {
+        "id": "intake-procedure",
+        "type": "document",
+        "location": { "position": [3.15, 1.24, 0.025] },
+        "logic": {
+          "starting": true,
+          "content": "Intake shift: 23:45–00:15\n\nFor the drawer code, sort the accepted crates by arrival, earliest first. Copy the last digit of each accession number. Void slips never count."
+        }
+      },
+      {
+        "id": "receiving-slips",
+        "type": "document",
+        "canBePickedUp": true,
+        "location": { "position": [1.75, 0.754, 0.58], "rotation": [-90, 0, 0] },
+        "logic": {
+          "starting": true,
+          "content": "Receiving slips\n\n00:06  Moth  #31\n23:57  Wren  #64\n23:49  Hare  #56  (VOID)\n00:02  Hare  #59\n23:52  Lark  #87"
+        }
+      },
+      {
+        "id": "intake-drawer",
+        "type": "prop",
+        "location": { "position": [1.75, 0, 0.58] },
+        "logic": {
+          "id": "open-intake-drawer",
+          "starting": true,
+          "requiredClues": ["intake-procedure", "receiving-slips"],
+          "mechanism": { "type": "code-lock", "code": "7491" },
+          "reveals": "transfer-manifest"
+        }
+      },
+      {
+        "id": "transfer-manifest",
+        "type": "document",
+        "canBePickedUp": true,
+        "location": { "position": [1.75, 0.079, 0.74], "rotation": [-90, 0, 0] },
+        "logic": {
+          "starting": false,
+          "content": "Transfer manifest\n\nLark • shelf 6 • seal 3\nWren • shelf 5 • seal 8\nHare • shelf 4 • seal 0\nMoth • shelf 1 • seal 7"
+        }
+      },
+      {
+        "id": "dispatch-sign",
+        "type": "surface-marking",
+        "location": { "position": [0.025, 1.55, 5.55], "rotation": [0, 90, 0] },
+        "logic": { "starting": true, "content": "DISPATCH" }
+      },
+      {
+        "id": "dispatch-route",
+        "type": "document",
+        "canBePickedUp": true,
+        "location": { "position": [0.58, 0.754, 5.55], "rotation": [-90, 90, 0] },
+        "logic": {
+          "starting": true,
+          "content": "Dispatch route\n\nStart at Gate, facing the top of the grid. Walk one square. Turn right and walk one square. Turn right and walk one square. Turn left and walk one square. Write down the stamp after each move. Leave out Gate."
+        }
+      },
+      {
+        "id": "dispatch-grid",
+        "type": "document",
+        "location": { "position": [1.6, 1.28, 7.975], "rotation": [0, 180, 0] },
+        "logic": {
+          "starting": true,
+          "content": "Dispatch grid\n\nOak 6  |  Bell 8  |  Ink 3\nMap 4  |  Lamp 0  |  Wax 7\nGate 1  |  Seal 5  |  Quill 2"
+        }
+      },
+      {
+        "id": "dispatch-drawer",
+        "type": "prop",
+        "location": { "position": [0.58, 0, 5.55], "rotation": [0, 90, 0] },
+        "logic": {
+          "id": "open-dispatch-drawer",
+          "starting": true,
+          "requiredClues": ["dispatch-route", "dispatch-grid"],
+          "mechanism": { "type": "code-lock", "code": "4052" },
+          "reveals": "transfer-receipt"
+        }
+      },
+      {
+        "id": "transfer-receipt",
+        "type": "document",
+        "canBePickedUp": true,
+        "location": { "position": [0.74, 0.079, 5.55], "rotation": [-90, 90, 0] },
+        "logic": {
+          "starting": false,
+          "content": "Transfer receipt\n\nCargo: Moth, Hare, Lark.\n\nLoad them in their original intake order, earliest arrival first. For each crate, enter its shelf digit followed by its seal digit. The three pairs form the transfer safe code."
+        }
+      },
+      {
+        "id": "transfer-sign",
+        "type": "surface-marking",
+        "location": { "position": [5.05, 1.61, 7.975], "rotation": [0, 180, 0] },
+        "logic": { "starting": true, "content": "TRANSFER SAFE" }
+      },
+      {
+        "id": "transfer-safe",
+        "type": "safe",
+        "location": { "position": [5.05, 0, 7.42], "rotation": [0, 180, 0] },
+        "logic": {
+          "id": "open-transfer-safe",
+          "starting": true,
+          "requiredClues": ["receiving-slips", "transfer-manifest", "transfer-receipt"],
+          "mechanism": { "type": "code-lock", "code": "634017" },
+          "reveals": "release-instructions"
+        }
+      },
+      {
+        "id": "release-instructions",
+        "type": "document",
+        "canBePickedUp": true,
+        "location": { "position": [5.05, 0.079, 7.27], "rotation": [-90, 180, 0] },
+        "logic": {
+          "starting": false,
+          "content": "Emergency release\n\nArrange the five plates in a row, using each once.\n\nExactly one plate sits between Fern and Moon, with Fern on the left.\nKey is immediately to the left of Star.\nBell is somewhere between Fern and Star, with Fern on the left.\n\nRead the plate digits from left to right."
+        }
+      },
+      {
+        "id": "release-sign",
+        "type": "surface-marking",
+        "location": { "position": [9.975, 1.55, 5.55], "rotation": [0, -90, 0] },
+        "logic": { "starting": true, "content": "RELEASE CABINET" }
+      },
+      {
+        "id": "release-plate-digits",
+        "type": "document",
+        "canBePickedUp": true,
+        "location": { "position": [9.42, 0.754, 5.55], "rotation": [-90, -90, 0] },
+        "logic": {
+          "starting": true,
+          "content": "Release plate digits\n\nBell • 8\nKey • 9\nStar • 6\nFern • 4\nMoon • 2"
+        }
+      },
+      {
+        "id": "release-cabinet",
+        "type": "prop",
+        "location": { "position": [9.42, 0, 5.55], "rotation": [0, -90, 0] },
+        "logic": {
+          "id": "open-release-cabinet",
+          "starting": true,
+          "requiredClues": ["release-instructions", "release-plate-digits"],
+          "mechanism": { "type": "code-lock", "code": "48296" },
+          "reveals": "open-exit"
+        }
+      },
+      {
+        "id": "archive-exit-key",
+        "type": "key",
+        "location": { "position": [9.26, 0.26, 5.55], "rotation": [0, -90, 0] },
+        "logic": { "insideObjectId": "release-cabinet" }
+      },
+      {
+        "id": "exit-door",
+        "type": "door",
+        "location": { "position": [10, 0, 1.45], "rotation": [0, -90, 0] },
+        "logic": {
+          "id": "open-exit",
+          "starting": false,
+          "requiredClues": ["archive-exit-key"],
+          "mechanism": { "type": "key-lock" },
+          "completesRoom": true
+        }
+      }
+    ]
+  }
+]
