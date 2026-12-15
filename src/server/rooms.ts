@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { OBJECT_TYPES, PLAYER_RADIUS, PUZZLE_INPUT_LIMIT, transformOverlayPoint } from "../shared/protocol.js";
+import { OBJECT_TYPES, OVERLAY_ALIGNMENT_TOLERANCE, PLAYER_RADIUS, PUZZLE_INPUT_LIMIT, transformOverlayPoint } from "../shared/protocol.js";
 import type { GridPoint, ObjectType, OverlayPose, OverlayRegistration, RoomInfo, RoomSize, SequenceSymbol, ToolCapability, Vec3, VisualClue } from "../shared/protocol.js";
 import { DEFAULT_OBJECT_TEMPLATES, getDefaultAppearance, getObjectSize, isSolidObject } from "../shared/object-catalog.js";
 import type { ObjectAnchor, ObjectAppearance, ObjectTemplate } from "../shared/object-catalog.js";
@@ -179,28 +179,35 @@ function point(raw: unknown, min: number, [maxX, maxY]: GridPoint, label: string
 
 export function readOverlayPose(raw: unknown, label: string): OverlayPose {
   const pose = fields(raw, label);
+  const coordinate = (value: unknown, field: string) => {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value >= PUZZLE_INPUT_LIMIT) {
+      throw new Error(`${label}.${field} must be a finite number from 0 to less than ${PUZZLE_INPUT_LIMIT}`);
+    }
+    return value;
+  };
   return {
-    x: integer(pose.x, 0, PUZZLE_INPUT_LIMIT - 1, `${label}.x`),
-    y: integer(pose.y, 0, PUZZLE_INPUT_LIMIT - 1, `${label}.y`),
+    x: coordinate(pose.x, "x"),
+    y: coordinate(pose.y, "y"),
     turn: integer(pose.turn, 0, 3, `${label}.turn`),
   };
 }
 
 export function overlayFits({ grid, sheet }: OverlayMechanism, pose: OverlayPose): boolean {
-  if (!Number.isInteger(pose.x) || !Number.isInteger(pose.y) || !Number.isInteger(pose.turn) || pose.turn < 0 || pose.turn > 3) return false;
+  if (!Number.isFinite(pose.x) || !Number.isFinite(pose.y) || !Number.isInteger(pose.turn) || pose.turn < 0 || pose.turn > 3) return false;
   const [columns, rows] = grid;
   const [width, height] = sheet;
   const corners: GridPoint[] = [[0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1]];
   return corners.every((corner) => {
     const [x, y] = transformOverlayPoint(corner, pose);
-    return x >= 0 && x < columns && y >= 0 && y < rows;
+    return x >= 0 && x <= columns - 1 && y >= 0 && y <= rows - 1;
   });
 }
 
 export function overlayAligned({ registrations }: OverlayMechanism, pose: OverlayPose): boolean {
   return registrations.every(({ hole, stud }) => {
     const [x, y] = transformOverlayPoint(hole, pose);
-    return x === stud[0] && y === stud[1];
+    return Math.abs(x - stud[0]) <= OVERLAY_ALIGNMENT_TOLERANCE &&
+      Math.abs(y - stud[1]) <= OVERLAY_ALIGNMENT_TOLERANCE;
   });
 }
 

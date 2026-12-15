@@ -17,6 +17,10 @@ function isIndex(value: unknown, limit = PUZZLE_INPUT_LIMIT): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value < limit;
 }
 
+function isOverlayCoordinate(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value < PUZZLE_INPUT_LIMIT;
+}
+
 function decodePuzzleAction(data: unknown): PuzzleAction | undefined {
   if (!record(data)) return;
   switch (data.type) {
@@ -48,7 +52,7 @@ function decodePuzzleAction(data: unknown): PuzzleAction | undefined {
       return;
     case "transform": {
       const pose = data.pose;
-      if (record(pose) && isIndex(pose.x) && isIndex(pose.y) && isIndex(pose.turn, 4)) {
+      if (record(pose) && isOverlayCoordinate(pose.x) && isOverlayCoordinate(pose.y) && isIndex(pose.turn, 4)) {
         return { type: "transform", pose: { x: pose.x, y: pose.y, turn: pose.turn } };
       }
     }

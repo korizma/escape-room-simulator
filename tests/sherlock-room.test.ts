@@ -54,6 +54,25 @@ test("authored Sherlock clues have local artwork and room furniture stays within
   }
 });
 
+test("boot comparison emblems remain clear of the sole artwork at gameplay size", () => {
+  const cards = [
+    ["moon-sole-card.svg", "MOON"],
+    ["crown-sole-card.svg", "CROWN"],
+    ["anchor-sole-card.svg", "ANCHOR"],
+  ] as const;
+  for (const [file, emblem] of cards) {
+    const artwork = readFileSync(resolve(`public/room-assets/sherlock-holmes/${file}`), "utf8");
+    assert.match(artwork, new RegExp(`<text x="140" y="88"[^>]*>${emblem}</text>`));
+    const transform = artwork.match(/<g class="sole-art" transform="translate\(0 ([\d.]+)\) scale\(1 ([\d.]+)\)">/);
+    assert.ok(transform, `${file} separates the boot from its emblem`);
+    const offsetY = Number(transform[1]);
+    const scaleY = Number(transform[2]);
+    // The original boot spans roughly y=75..338; leave room for the emblem label and toe caption.
+    assert.ok(offsetY + 75 * scaleY > 95, `${file} keeps the emblem label above the boot`);
+    assert.ok(offsetY + 338 * scaleY < 350, `${file} keeps the boot inside the card`);
+  }
+});
+
 test("real room solves in either branch order and installed evidence survives a server restart", () => {
   const f = fixture();
   const directory = mkdtempSync(join(tmpdir(), "sherlock-walkthrough-"));
@@ -78,8 +97,25 @@ test("real room solves in either branch order and installed evidence survives a 
     f.pick("moon-tile");
     f.pick("route-tracing-sheet");
     f.puzzle("route-board", { type: "install", itemId: "route-tracing-sheet" });
+    for (const pose of [
+      { x: 0, y: 0, turn: 0 },
+      { x: 4, y: 1, turn: 0 },
+      { x: 3, y: 0, turn: 1 },
+      { x: 3, y: 3, turn: 1 },
+      { x: 3, y: 3, turn: 2 },
+      { x: 0, y: 3, turn: 3 },
+    ]) {
+      f.puzzle("route-board", { type: "transform", pose });
+      assert.ok("error" in f.act({
+        type: "puzzleAction", objectId: "route-board", action: { type: "submit" },
+      }), `incorrect placement ${JSON.stringify(pose)} must not solve`);
+      assert.ok(!f.progress().solved.includes("align-route-map"));
+      assert.ok(!f.view().clues.some(({ objectId }) => objectId === "map-discovery"));
+    }
     f.puzzle("route-board", { type: "transform", pose: { x: 4, y: 1, turn: 1 } });
     f.puzzle("route-board", { type: "submit" });
+    assert.ok(f.progress().solved.includes("align-route-map"));
+    assert.ok(f.view().clues.some(({ objectId }) => objectId === "map-discovery"));
     f.pick("crown-tile");
     f.puzzle("dispatch-box", { type: "place", slot: 0, itemId: "moon-tile" });
     store.save(session.code, f.progress());

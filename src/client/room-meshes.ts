@@ -263,12 +263,21 @@ function updateSherlockPuzzleState(group: THREE.Group, object: ObjectView, share
     puzzle.slots.forEach((itemId, index) => {
       if (!itemId) return;
       const item = puzzle.items.find(({ id }) => id === itemId);
-      const tile = new THREE.Group(); tile.position.set((index - 1) * w * 0.27, 0.015, 0); state.add(tile);
-      tile.rotation.x = -Math.PI / 2;
-      addBox(tile, local.body, [w * 0.16, 0.025, d * 0.18], [0, 0, 0]);
-      addBox(tile, local.panel, [w * 0.13, 0.003, d * 0.14], [0, 0.015, d * 0.006]);
-      const emblem = itemId.split("-")[0];
-      if (["moon", "anchor", "crown"].includes(emblem)) addEmblem(tile, local.detail, emblem as "moon" | "anchor" | "crown", Math.min(w * 0.13, d * 0.14) * 0.32, 0.018);
+      const tile = new THREE.Group();
+      tile.name = "placed-tile";
+      tile.position.set((index - 1) * w * 0.27, 0.02, 0);
+      state.add(tile);
+      addBox(tile, local.body, [w * 0.15, 0.018, d * 0.16], [0, 0, 0]);
+      addBox(tile, local.panel, [w * 0.13, 0.003, d * 0.14], [0, 0.0105, 0]);
+      const emblem = item?.id.split("-")[0] ?? itemId.split("-")[0];
+      if (["moon", "anchor", "crown"].includes(emblem)) {
+        const face = new THREE.Group();
+        face.name = "placed-tile-face";
+        face.position.y = 0.012;
+        face.rotation.x = -Math.PI / 2;
+        tile.add(face);
+        addEmblem(face, local.detail, emblem as "moon" | "anchor" | "crown", Math.min(w * 0.13, d * 0.14) * 0.3, 0);
+      }
     });
     batchBoxes(state);
   }
@@ -411,12 +420,30 @@ function buildTelegraph(group: THREE.Group, materials: ObjectMaterials, [w, h, d
 }
 
 function buildMagnifier(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
-  const lens = new THREE.Mesh(new THREE.TorusGeometry(Math.min(w, d) * 0.34, h * 0.17, 10, 28), materials.detail);
-  lens.position.set(0, h * 0.18, 0); group.add(lens);
-  const glass = new THREE.Mesh(new THREE.CircleGeometry(Math.min(w, d) * 0.29, 24), new THREE.MeshStandardMaterial({ color: 0xb6c5c0, transparent: true, opacity: 0.44, roughness: 0.15, metalness: 0.08 }));
-  glass.position.set(0, h * 0.18, 0); group.add(glass);
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.12, h * 0.12, Math.min(w, d) * 0.52, 10), materials.body);
-  handle.position.set(w * 0.24, -h * 0.02, d * 0.24); handle.rotation.z = -0.72; group.add(handle);
+  const radius = Math.min(w, d) * 0.26;
+  const y = h * 0.52;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, Math.min(w, d) * 0.035, 12, 32), materials.detail);
+  rim.name = "magnifier-rim";
+  rim.rotation.x = -Math.PI / 2;
+  rim.position.y = y;
+  group.add(rim);
+
+  const glass = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.84, 32),
+    new THREE.MeshStandardMaterial({ color: 0xb6d0d2, transparent: true, opacity: 0.48, roughness: 0.12, metalness: 0.02, side: THREE.DoubleSide }),
+  );
+  glass.name = "magnifier-lens";
+  glass.rotation.x = -Math.PI / 2;
+  glass.position.y = y + 0.001;
+  group.add(glass);
+
+  const direction = new THREE.Vector3(1, 0, -1).normalize();
+  const handleLength = Math.min(w, d) * 0.42;
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.11, h * 0.11, handleLength, 12), materials.body);
+  handle.name = "magnifier-handle";
+  handle.position.set(direction.x * radius * 1.55, y, direction.z * radius * 1.55);
+  handle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+  group.add(handle);
 }
 
 function buildTracingSheet(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {

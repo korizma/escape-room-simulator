@@ -154,6 +154,16 @@ function visualMatchPanel(view: VisualMatch, object: ObjectView, controls: Panel
 
 type OverlayAlign = Extract<PuzzleView, { type: "overlay-align" }>;
 
+const registrationMarks = [
+  "M-.2 0a.2 .2 0 1 0 .4 0a.2 .2 0 1 0-.4 0Z",
+  "M-.22-.26v.52l.49-.26Z",
+  "M-.19-.19h.38v.38h-.38Z",
+];
+
+export function registrationMarkPath(index: number, [x, y]: GridPoint) {
+  return registrationMarks[index % registrationMarks.length]!.replace(/^M/, `M${x} ${y}m`);
+}
+
 function overlayMap(view: OverlayAlign, visual?: VisualClue) {
   const element = svgNode("svg", { viewBox: "0 0 900 700", class: "route-map", role: "img", "aria-label": visual?.label ?? "Route alignment board" });
   const xStart = 90;
@@ -163,7 +173,7 @@ function overlayMap(view: OverlayAlign, visual?: VisualClue) {
   if (visual) element.append(svgNode("image", { href: visual.src, width: 900, height: 700 }));
   else element.append(svgNode("rect", { width: 900, height: 700, rx: 20, class: "route-map-paper" }));
   const grid = svgNode("g", { transform: `translate(${xStart} ${yStart}) scale(${xStep} ${-yStep})` });
-  const alternatives = ["M-.2 0a.2 .2 0 1 0 .4 0a.2 .2 0 1 0-.4 0Z", "M-.22-.26V.26L.27 0Z", "M-.19-.19H.19V.19H-.19Z"];
+  const alternatives = registrationMarks;
   if (!visual) {
     for (let column = 0; column < view.grid[0]; column++) {
       grid.append(svgNode("path", { d: `M${column} 0v${view.grid[1] - 1}`, class: "route-map-line" }));
@@ -182,16 +192,29 @@ function overlayMap(view: OverlayAlign, visual?: VisualClue) {
   const overlay = svgNode("g", { class: "route-sheet" });
   const [width, height] = view.sheet;
   const edge = `M-.48-.48H${width - .52}V${height - .52}H-.48Z`;
-  const holes = view.registrations.map(({ hole: [x, y] }, i) => {
-    return alternatives[i % alternatives.length].replace(/^M/, `M${x} ${y}m`);
-  });
+  const holes = view.registrations.map(({ hole }, i) => registrationMarkPath(i, hole));
   const isLondon = visual?.src.endsWith("/sherlock-holmes/london-route-map.svg");
   // Three framed viewports are part of the authored London tracing sheet.
   const windows = isLondon ? [[1, 1], [3, 1], [1, 2]].map(([x, y]) => `M${x - .4} ${y - .42}h.8v.84h-.8Z`) : [];
+  const sheetGrid = [
+    ...Array.from({ length: width - 1 }, (_, index) => `M${index + .5}-.43v${height - .14}`),
+    ...Array.from({ length: height - 1 }, (_, index) => `M-.43${index + .5}h${width - .14}`),
+  ];
+  const caption = svgNode("text", {
+    x: width - .68,
+    y: -3.22,
+    class: "route-sheet-caption",
+    transform: "scale(1 -1)",
+    "text-anchor": "end",
+  });
+  caption.textContent = "TRACE · NORTH";
   overlay.append(
     svgNode("path", { d: [edge, ...holes, ...windows].join(" "), class: "route-vellum", "fill-rule": "evenodd" }),
+    svgNode("path", { d: sheetGrid.join(" "), class: "route-sheet-grid", fill: "none" }),
     svgNode("path", { d: holes.join(" "), class: "route-holes", fill: "none" }),
     svgNode("path", { d: windows.join(" "), class: "route-windows", fill: "none" }),
+    svgNode("path", { d: edge, class: "route-sheet-hit-area", fill: "transparent" }),
+    caption,
   );
   grid.append(overlay);
   element.append(grid);
@@ -199,7 +222,8 @@ function overlayMap(view: OverlayAlign, visual?: VisualClue) {
 }
 
 export function fitOverlayPose(view: OverlayAlign, pose: OverlayPose): OverlayPose {
-  const turn = ((pose.turn % 4) + 4) % 4;
+  const turnValue = Number.isFinite(pose.turn) ? pose.turn : view.pose.turn;
+  const turn = ((Math.trunc(turnValue) % 4) + 4) % 4;
   const [width, height] = view.sheet;
   const rotated = ([[0, 0], [width - 1, 0], [0, height - 1], [width - 1, height - 1]] satisfies GridPoint[])
     .map((point) => transformOverlayPoint(point, { x: 0, y: 0, turn }));
@@ -210,9 +234,11 @@ export function fitOverlayPose(view: OverlayAlign, pose: OverlayPose): OverlayPo
   const maxX = view.grid[0] - 1 - Math.max(...xs);
   const maxY = view.grid[1] - 1 - Math.max(...ys);
   if (minX > maxX || minY > maxY) return view.pose;
+  const x = Number.isFinite(pose.x) ? pose.x : view.pose.x;
+  const y = Number.isFinite(pose.y) ? pose.y : view.pose.y;
   return {
-    x: Math.max(minX, Math.min(maxX, pose.x)) || 0,
-    y: Math.max(minY, Math.min(maxY, pose.y)) || 0,
+    x: Math.max(minX, Math.min(maxX, x)),
+    y: Math.max(minY, Math.min(maxY, y)),
     turn,
   };
 }
@@ -226,7 +252,7 @@ function overlayPanel(view: OverlayAlign, object: ObjectView, controls: PanelCon
   const picker = itemPicker(controls, (item) => item.id === view.itemId);
   let current = view;
   let held: ObjectView | undefined;
-  let drag: { id: number; x: number; y: number; start: OverlayPose; end: OverlayPose } | undefined;
+  let drag: { id: number; x: number; y: number; xStepPixels: number; yStepPixels: number; start: OverlayPose; end: OverlayPose } | undefined;
   const applyPose = (pose: OverlayPose) => {
     map.overlay.setAttribute("transform", `translate(${pose.x} ${pose.y}) rotate(${pose.turn * 90})`);
   };
@@ -281,28 +307,45 @@ function overlayPanel(view: OverlayAlign, object: ObjectView, controls: PanelCon
   map.overlay.addEventListener("pointerdown", (event) => {
     if (!current.installed || event.button !== 0) return;
     event.preventDefault();
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, start: current.pose, end: current.pose };
+    const bounds = map.element.getBoundingClientRect();
+    drag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      xStepPixels: map.xStep * bounds.width / 900,
+      yStepPixels: map.yStep * bounds.height / 700,
+      start: current.pose,
+      end: current.pose,
+    };
     map.element.setPointerCapture(event.pointerId);
     map.overlay.classList.add("dragging");
   });
   map.element.addEventListener("pointermove", (event) => {
     if (drag?.id !== event.pointerId) return;
-    const width = map.element.getBoundingClientRect().width;
     drag.end = fitOverlayPose(current, {
-      x: drag.start.x + Math.round((event.clientX - drag.x) / (map.xStep * width / 900)),
-      y: drag.start.y - Math.round((event.clientY - drag.y) / (map.yStep * width / 900)),
+      x: drag.start.x + (event.clientX - drag.x) / drag.xStepPixels,
+      y: drag.start.y - (event.clientY - drag.y) / drag.yStepPixels,
       turn: drag.start.turn,
     });
     applyPose(drag.end);
   });
   map.element.addEventListener("pointerup", (event) => {
-    if (drag?.id === event.pointerId) sendPose(drag.end);
+    if (drag?.id !== event.pointerId) return;
+    const pose = drag.end;
+    drag = undefined;
+    map.overlay.classList.remove("dragging");
+    sendPose(pose);
   });
-  map.element.addEventListener("lostpointercapture", () => {
+  const cancelDrag = () => {
+    if (!drag) return;
     drag = undefined;
     map.overlay.classList.remove("dragging");
     applyPose(current.pose);
+  };
+  map.element.addEventListener("pointercancel", (event) => {
+    if (drag?.id === event.pointerId) cancelDrag();
   });
+  map.element.addEventListener("lostpointercapture", cancelDrag);
 
   return {
     element,

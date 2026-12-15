@@ -929,11 +929,14 @@ body:has(> #puzzle[data-view="inspect"][open]) > #hud { visibility: hidden; }
 .route-map-paper { fill: var(--station-paper); stroke: var(--station-brass); stroke-width: 12; }
 .route-map-line { stroke: #aa986e; stroke-width: .025; }
 .route-map-stud { fill: #c99848; stroke: #513b24; stroke-width: .03; }
-.route-sheet { cursor: grab; touch-action: none; }
+.route-sheet { cursor: grab; touch-action: none; filter: drop-shadow(0.06rem 0.08rem 0.04rem #26190f66); }
 .route-sheet.dragging { cursor: grabbing; }
 .route-vellum { fill: #bccbb2ee; stroke: #536749; stroke-width: .035; }
-.route-holes { stroke: #4c5d45; stroke-width: .034; }
-.route-windows { stroke: #887347; stroke-width: .027; }
+.route-sheet-grid { stroke: #76816d; stroke-width: .012; opacity: .46; }
+.route-holes { stroke: #3d5140; stroke-width: .042; }
+.route-windows { stroke: #8a6738; stroke-width: .04; }
+.route-sheet-hit-area { pointer-events: all; }
+.route-sheet-caption { fill: #52614c; font: 700 .105px Georgia, serif; letter-spacing: .012px; }
 .align-actions { display: grid; justify-items: stretch; gap: 0.6rem; }
 .align-dpad { display: grid; grid-template-columns: repeat(3, 2.75rem); gap: 0.3rem; justify-content: center; }
 .align-dpad button { padding: 0; font: 700 1.3rem/1 system-ui, sans-serif; }

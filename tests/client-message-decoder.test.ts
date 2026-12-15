@@ -23,6 +23,7 @@ test("decodes every client message variant", () => {
     { type: "puzzleAction", objectId: "board", action: { type: "install", itemId: "sheet" } },
     { type: "puzzleAction", objectId: "board", action: { type: "remove", itemId: "sheet" } },
     { type: "puzzleAction", objectId: "board", action: { type: "transform", pose: { x: 4, y: 1, turn: 1 } } },
+    { type: "puzzleAction", objectId: "board", action: { type: "transform", pose: { x: 4.25, y: 1.875, turn: 1 } } },
     { type: "puzzleAction", objectId: "telegraph", action: { type: "append", symbolId: "bridge" } },
     { type: "puzzleAction", objectId: "telegraph", action: { type: "undo" } },
     { type: "puzzleAction", objectId: "telegraph", action: { type: "clear" } },
@@ -61,8 +62,8 @@ test("rejects malformed and out-of-bounds puzzle controls", () => {
     null, [], { type: "unknown" }, { type: "select", choiceId: 0 }, { type: "append" },
     { type: "remove", itemId: "tile", slot: null }, { type: "place", itemId: "tile", slot: -1 },
     { type: "move", itemId: "tile", slot: 0, fromSlot: 32 },
-    { type: "transform", pose: { x: 0.5, y: 1, turn: 1 } },
     { type: "transform", pose: { x: 4, y: 1, turn: 4 } },
+    { type: "transform", pose: { x: -0.5, y: 1, turn: 1 } },
     { type: "transform", pose: { x: 32, y: 1, turn: 1 } },
   ]) {
     const raw = JSON.stringify({ type: "puzzleAction", objectId: "station", action });

@@ -36,6 +36,8 @@ export interface JournalClue {
 export type ToolCapability = "magnifier";
 export type GridPoint = [number, number];
 
+export const OVERLAY_ALIGNMENT_TOLERANCE = 0.08;
+
 export interface OverlayPose {
   x: number;
   y: number;

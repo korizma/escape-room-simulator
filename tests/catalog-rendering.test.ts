@@ -58,8 +58,37 @@ test("Sherlock collection builds visible emblems, clue surfaces, and movable par
   assert.notEqual(lid.rotation.x, 0);
   const filledBox = createObjectMesh({ ...object("courier-dispatch-box"), puzzle: { type: "ordered-sockets", items: ["moon-tile", "anchor-tile", "crown-tile"].map((id) => ({ id, label: id })), slots: ["moon-tile", null, "crown-tile"] } }, shared);
   assert.equal(filledBox.getObjectByName("slot-filled-state")!.children.length, 2);
+  const filledTiles = filledBox.getObjectByName("slot-filled-state")!;
+  const [boxWidth, , boxDepth] = object("courier-dispatch-box").appearance!.size;
+  for (const [index, tile] of [filledTiles.children[0]!, filledTiles.children[1]!].entries()) {
+    assert.equal(tile.name, "placed-tile");
+    assert.equal((tile as THREE.Group).rotation.x, 0, "tiles lie flat in their recesses");
+    assert.ok(Math.abs(tile.position.x - (index === 0 ? -boxWidth * 0.27 : boxWidth * 0.27)) < 1e-8);
+    const tileSize = new THREE.Box3().setFromObject(tile).getSize(new THREE.Vector3());
+    assert.ok(tileSize.x < boxWidth * 0.17, "tile fits within the recess width");
+    assert.ok(tileSize.z < boxDepth * 0.19, "tile fits within the recess depth");
+    assert.ok(tileSize.y < 0.03, "tile remains a thin, flat piece");
+    assert.ok(tile.getObjectByName("placed-tile-face"), "emblem is presented on the tile's upward-facing surface");
+  }
   const board = createObjectMesh({ ...object("london-route-board"), puzzle: { type: "overlay-align", itemId: "route-tracing-sheet", grid: [9, 7], sheet: [4, 4], pose: { x: 4, y: 1, turn: 1 }, installed: true, registrations: [] } }, shared);
   assert.ok(board.getObjectByName("installed-tracing-sheet"));
+});
+
+test("Sherlock magnifier has a horizontal glass lens, raised rim, and attached handle", () => {
+  const magnifier = createObjectMesh(object("holmes-magnifier"), createMaterials());
+  const rim = magnifier.getObjectByName("magnifier-rim") as THREE.Mesh;
+  const lens = magnifier.getObjectByName("magnifier-lens") as THREE.Mesh;
+  const handle = magnifier.getObjectByName("magnifier-handle") as THREE.Mesh;
+  assert.ok(rim.geometry instanceof THREE.TorusGeometry);
+  assert.ok(lens.geometry instanceof THREE.CircleGeometry);
+  assert.ok(handle.geometry instanceof THREE.CylinderGeometry);
+  assert.equal(rim.rotation.x, -Math.PI / 2);
+  assert.equal(lens.rotation.x, -Math.PI / 2);
+  assert.ok(Math.abs(rim.position.y - lens.position.y) < 0.01, "glass sits within the rim");
+  assert.ok((lens.material as THREE.MeshStandardMaterial).transparent, "lens reads as glass");
+  const handleAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(handle.quaternion);
+  assert.ok(Math.abs(handleAxis.y) < 1e-8, "handle lies in the same horizontal plane as the lens");
+  assert.ok(handle.position.distanceTo(rim.position) < 0.15, "handle meets the rim");
 });
 
 test("highlighting a custom object preserves its colors and leaves other objects unchanged", () => {
