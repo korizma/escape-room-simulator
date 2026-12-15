@@ -75,6 +75,22 @@
       </div>
     </div>
 
+    <dialog id="delete-session-dialog" aria-labelledby="delete-session-title" aria-describedby="delete-session-description">
+      <form method="dialog">
+        <p class="delete-session-label">Saved session</p>
+        <h2 id="delete-session-title">Delete this session?</h2>
+        <div class="delete-session-summary">
+          <strong id="delete-session-room"></strong>
+          <span>Join code <span id="delete-session-code"></span></span>
+        </div>
+        <p id="delete-session-description">This permanently deletes the session and its saved progress for everyone. This cannot be undone.</p>
+        <div class="dialog-actions">
+          <button id="cancel-delete-session" class="secondary" type="submit" value="cancel" autofocus>Cancel</button>
+          <button class="danger" type="submit" value="delete">Delete session</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="puzzle" class="closable-dialog" aria-labelledby="puzzle-title">
       <h2 id="puzzle-title"></h2>
       <p id="puzzle-clock" class="countdown tag dialog-clock" role="timer" aria-label="Time remaining" hidden></p>

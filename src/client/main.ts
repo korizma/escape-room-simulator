@@ -32,6 +32,10 @@ const joinButton = element<HTMLButtonElement>("join");
 const switchLobbyMode = element<HTMLButtonElement>("switch-lobby-mode");
 const recentSection = element("recent-sessions");
 const recentList = element("recent-list");
+const deleteSessionDialog = element<HTMLDialogElement>("delete-session-dialog");
+const deleteSessionRoom = element("delete-session-room");
+const deleteSessionCode = element("delete-session-code");
+const cancelDeleteSession = element<HTMLButtonElement>("cancel-delete-session");
 const loadScreen = element("load-screen");
 const loading = element("loading");
 const readyRoom = element("ready-room");
@@ -75,6 +79,7 @@ const clocks = ["ready-clock", "hud-clock", "puzzle-clock", "journal-clock"].map
 const copyFeedbackTimers = new WeakMap<HTMLButtonElement, number>();
 const recentHostStatus = new Map<string, boolean>();
 const pendingHostLookups = new Set<string>();
+const pendingSessionDeletions = new Set<string>();
 
 let page: Page = "lobby";
 let lobbyMode: LobbyMode = "create";
@@ -114,6 +119,7 @@ const inventorySlots = Array.from({ length: INVENTORY_SLOT_COUNT }, (_, index) =
 });
 
 function showPage(next: Page) {
+  if (next !== "lobby" && deleteSessionDialog.open) deleteSessionDialog.close("cancel");
   page = next;
   lobbyScreen.hidden = next !== "lobby";
   loadScreen.hidden = next !== "loading" && next !== "ready" && next !== "retry";
@@ -248,9 +254,10 @@ function renderRecentSessions() {
       remove.type = "button";
       remove.className = "danger";
       remove.textContent = "Delete session";
+      remove.disabled = pendingSessionDeletions.has(token);
       remove.dataset.deleteToken = token;
       remove.setAttribute("aria-label", `Delete session ${code} for ${title}`);
-      remove.addEventListener("click", () => { void deleteRecentSession(token, title, remove); });
+      remove.addEventListener("click", () => { void deleteRecentSession(token, title, code, remove); });
       if (token === focused?.deleteToken) restoreFocus = remove;
       actions.append(remove);
     }
@@ -321,21 +328,49 @@ function forgetDeletedSession(code: string) {
   }
 }
 
-async function deleteRecentSession(token: string, title: string, button: HTMLButtonElement) {
-  if (!window.confirm(`Delete the ${title} session and its saved progress?`)) return;
+function focusRecentSession(token: string) {
+  if (page !== "lobby") return;
+  const buttons = Array.from(recentList.querySelectorAll<HTMLButtonElement>("button"));
+  const target = buttons.find((button) => button.dataset.deleteToken === token && !button.disabled)
+    ?? buttons.find((button) => !button.disabled)
+    ?? playerName;
+  target.focus();
+}
+
+function confirmSessionDeletion(token: string, title: string, code: string): Promise<boolean> {
+  if (deleteSessionDialog.open) return Promise.resolve(false);
+  deleteSessionRoom.textContent = title;
+  deleteSessionCode.textContent = code;
+  deleteSessionDialog.returnValue = "cancel";
+  return new Promise((resolve) => {
+    deleteSessionDialog.addEventListener("close", () => {
+      focusRecentSession(token);
+      resolve(deleteSessionDialog.returnValue === "delete");
+    }, { once: true });
+    deleteSessionDialog.showModal();
+    cancelDeleteSession.focus();
+  });
+}
+
+async function deleteRecentSession(token: string, title: string, code: string, button: HTMLButtonElement) {
+  if (pendingSessionDeletions.has(token)) return;
+  if (!await confirmSessionDeletion(token, title, code) || page !== "lobby") return;
+  pendingSessionDeletions.add(token);
   button.disabled = true;
   try {
     const message = await requestRecentSession({ type: "deleteSession", token });
     if (message.type !== "sessionDeleted") return;
     forgetDeletedSession(message.code);
     if (page === "lobby") {
-      renderRecentSessions();
       displayMessage(lobbyError, "");
     }
   } catch (error) {
     if (page === "lobby") displayMessage(lobbyError, (error as Error).message);
   } finally {
+    pendingSessionDeletions.delete(token);
     button.disabled = false;
+    if (page === "lobby") renderRecentSessions();
+    focusRecentSession(token);
   }
 }
 

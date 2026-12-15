@@ -39,7 +39,6 @@ interface HeldItem {
 const EYE_HEIGHT = 1.58;
 const WALK_SPEED = 2.25;
 const MOVE_INTERVAL = 65;
-const inspectionRight = new THREE.Vector3(1, 0, 0);
 const movementKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]);
 
 export class RoomScene {
@@ -161,13 +160,12 @@ export class RoomScene {
     if (container) {
       if (!this.inspectionRenderer) {
         this.inspectionRenderer = this.createRenderer(true);
-        this.bindCanvasInput(this.inspectionRenderer.domElement, true);
       }
       const canvas = this.inspectionRenderer.domElement;
       this.poseInspectedItem();
       container.append(canvas);
       canvas.tabIndex = 0;
-      canvas.setAttribute("aria-label", "Item model. Drag or use arrow keys to rotate. Space or Escape to close.");
+      canvas.setAttribute("aria-label", "Item model. Space or Escape to close.");
       canvas.focus();
       this.inspectionObserver.observe(container);
     } else {
@@ -360,26 +358,12 @@ export class RoomScene {
       }
     }, options);
     document.addEventListener("keyup", (event) => this.keys.delete(event.code), options);
-    this.bindCanvasInput(canvas, false);
+    this.bindCanvasInput(canvas);
   }
 
-  private bindCanvasInput(canvas: HTMLCanvasElement, inspection: boolean) {
+  private bindCanvasInput(canvas: HTMLCanvasElement) {
     const options = { signal: this.events.signal };
-    canvas.addEventListener("keydown", (event) => {
-      if (!inspection || !this.inspection || !event.code.startsWith("Arrow")) return;
-      event.preventDefault();
-      const horizontal = Number(event.code === "ArrowRight") - Number(event.code === "ArrowLeft");
-      const vertical = Number(event.code === "ArrowDown") - Number(event.code === "ArrowUp");
-      this.rotateInspectedItem(horizontal * 0.18, vertical * 0.18);
-    }, options);
     canvas.addEventListener("pointerdown", (event) => {
-      if (inspection) {
-        if (this.inspection && event.button === 0 && event.isPrimary) {
-          this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
-          canvas.setPointerCapture(event.pointerId);
-        }
-        return;
-      }
       if (!this.enabled || event.button !== 0) return;
       if (this.pointerLocked) {
         this.handlers.interact();
@@ -393,8 +377,7 @@ export class RoomScene {
       if (!this.drag || this.drag.id !== event.pointerId) return;
       const horizontal = event.clientX - this.drag.x;
       const vertical = event.clientY - this.drag.y;
-      if (inspection && this.inspection) this.rotateInspectedItem(horizontal * 0.01, vertical * 0.01);
-      else if (!inspection && this.enabled) this.look(horizontal, vertical);
+      if (this.enabled) this.look(horizontal, vertical);
       this.drag.x = event.clientX;
       this.drag.y = event.clientY;
     }, options);
@@ -445,14 +428,6 @@ export class RoomScene {
 
   private poseInspectedItem() {
     this.heldItem?.mesh.rotation.set(-0.12, 0.22, 0);
-  }
-
-  private rotateInspectedItem(horizontal: number, vertical: number) {
-    if (!this.heldItem) return;
-    const { mesh } = this.heldItem;
-    mesh.rotateOnWorldAxis(THREE.Object3D.DEFAULT_UP, horizontal);
-    mesh.rotateOnWorldAxis(inspectionRight, vertical);
-    this.positionHeldItem();
   }
 
   private positionHeldItem() {
