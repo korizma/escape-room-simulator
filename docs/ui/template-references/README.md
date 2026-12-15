@@ -9,4 +9,4 @@ The autumn archive direction uses cream paper, walnut, burnt orange, brick red, 
 | [Component sheet](components/index.html) · [PNG](components/component-sheet.png) | Buttons, fields, dialog header, timer badges, and inventory slots. |
 | [Screen examples](screens/index.html) | Lobby, room ready, connection retry, session menu, clue, and keypad layouts. Each example also has a PNG. |
 
-Open either HTML page in a browser from the repository. Both share [reference.css](reference.css). The examples use the existing Kalam font and a view from the room. The [original screenshots](../../ui-look/) document the game as captured.
+Open either HTML page in a browser from the repository. Both share [reference.css](reference.css). The examples use the existing Kalam font and a view from the room. The [original screenshots](../screenshots/) document the game as captured.

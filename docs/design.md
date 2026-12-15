@@ -1,6 +1,6 @@
 # Escape Room Sim
 
-Write simple 3D escape rooms by hand or generate them with code, then play them together in the browser. The room format is documented in [JSON Room Design](json_room_design.md).
+Write simple 3D escape rooms by hand or generate them with code, then play them together in the browser. The room format is documented in [JSON Room Design](room-format.md).
 
 ## V1 goals
 
