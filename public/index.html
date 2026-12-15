@@ -77,6 +77,18 @@
       </div>
     </div>
 
+    <aside id="puzzle-focus" aria-labelledby="puzzle-focus-title" hidden>
+      <h2 id="puzzle-focus-title">Route board</h2>
+      <p id="puzzle-focus-instructions" role="status"></p>
+      <p id="puzzle-focus-error" role="alert" hidden></p>
+      <div class="puzzle-focus-actions" role="group" aria-label="Puzzle controls">
+        <button id="puzzle-focus-install" class="secondary" type="button">Install tracing sheet (I)</button>
+        <button id="puzzle-focus-rotate" class="secondary" type="button">Rotate sheet (R)</button>
+        <button id="puzzle-focus-submit" type="button">Fasten clasp (Enter)</button>
+        <button id="puzzle-focus-exit" class="secondary" type="button">Exit puzzle (Esc)</button>
+      </div>
+    </aside>
+
     <dialog id="delete-session-dialog" aria-labelledby="delete-session-title" aria-describedby="delete-session-description">
       <form method="dialog">
         <p class="delete-session-label">Saved session</p>

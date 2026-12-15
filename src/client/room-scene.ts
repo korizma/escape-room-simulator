@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { PLAYER_RADIUS } from "../shared/protocol.js";
-import type { ObjectView, PlayerView, RoomInfo, Vec3 } from "../shared/protocol.js";
+import type { ObjectView, OverlayPose, PlayerView, PuzzleAction, PuzzleView, RoomInfo, Vec3 } from "../shared/protocol.js";
 import { InteractionTargeting } from "./interaction-targeting.js";
-import { createMaterials, createObjectMesh, createRoomShell, disposeMaterialTextures, makeNameLabel, releaseObjectTexture, updateObjectMesh } from "./room-meshes.js";
+import { createMaterials, createObjectMesh, createRoomShell, disposeMaterialTextures, makeNameLabel, overlayCellSize, releaseObjectTexture, updateObjectMesh, updateOverlayMeshPose } from "./room-meshes.js";
 import { getObjectSize, isSolidObject } from "../shared/object-catalog.js";
 import { attachVisualClue } from "./visual-clues.js";
+import { fitOverlayPose } from "./puzzle-panel.js";
 
 interface SceneHandlers {
   move: (position: Vec3, yaw: number) => void;
@@ -15,6 +16,9 @@ interface SceneHandlers {
   inspectHeldItem: () => void;
   journal: () => void;
   pause: () => void;
+  exitPuzzleFocus: () => void;
+  installPuzzleSheet: (objectId: string, itemId: string) => void;
+  puzzleAction: (objectId: string, action: PuzzleAction) => void;
 }
 
 interface RoomObject {
@@ -31,6 +35,7 @@ interface RemotePlayer {
 }
 
 interface HeldItem {
+  id: string;
   mesh: THREE.Group;
   signature: string;
   center: THREE.Vector3;
@@ -39,9 +44,39 @@ interface HeldItem {
   localCenter: THREE.Vector3;
 }
 
+interface PuzzleFocus {
+  objectId: string;
+  yaw: number;
+  pitch: number;
+  fov: number;
+  offset: Vec3;
+}
+
+interface CameraPose {
+  yaw: number;
+  pitch: number;
+  fov: number;
+  offset: Vec3;
+}
+
+interface CameraTransition {
+  startedAt: number;
+  from: CameraPose;
+  to: CameraPose;
+  resume: boolean;
+}
+
+interface SheetDrag {
+  pointerId: number;
+  start: THREE.Vector3;
+  startPose: OverlayPose;
+  pose: OverlayPose;
+}
+
 const EYE_HEIGHT = 1.58;
 const WALK_SPEED = 2.25;
 const MOVE_INTERVAL = 65;
+const FOCUS_TRANSITION_MS = 360;
 const movementKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]);
 
 function visualSignature(view: ObjectView) {
@@ -62,7 +97,11 @@ export class RoomScene {
   private readonly pickable = new Map<THREE.Object3D, ObjectView>();
   private readonly players = new Map<string, RemotePlayer>();
   private readonly targeting = new InteractionTargeting();
+  private readonly puzzleRaycaster = new THREE.Raycaster();
+  private readonly puzzlePointer = new THREE.Vector2();
+  private readonly puzzleHits: THREE.Intersection[] = [];
   private readonly feet = new THREE.Vector3();
+  private readonly focusOffset = new THREE.Vector3();
   private readonly lastSent = new THREE.Vector3();
   private readonly keys = new Set<string>();
   private readonly events = new AbortController();
@@ -84,6 +123,10 @@ export class RoomScene {
   private heldItem: HeldItem | undefined;
   private inspection: HTMLElement | undefined;
   private drag: { id: number; x: number; y: number } | undefined;
+  private puzzleFocus: PuzzleFocus | undefined;
+  private cameraTransition: CameraTransition | undefined;
+  private sheetDrag: SheetDrag | undefined;
+  private focusedPose: OverlayPose | undefined;
 
   constructor(
     private readonly viewport: HTMLElement,
@@ -93,6 +136,7 @@ export class RoomScene {
     private readonly handlers: SceneHandlers,
   ) {
     this.renderer = this.createRenderer();
+    this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute("aria-label", "First-person room view");
     this.viewport.append(this.renderer.domElement);
 
@@ -149,6 +193,8 @@ export class RoomScene {
       this.targeting.invalidate();
     }
     // Inventory and availability changes can alter a prompt without changing its target.
+    const focusedPuzzle = this.focusedObject()?.view.puzzle;
+    if (!this.sheetDrag && focusedPuzzle?.type === "overlay-align") this.focusedPose = focusedPuzzle.pose;
     this.requestRender();
   }
 
@@ -171,6 +217,7 @@ export class RoomScene {
     }
     const center = bounds.getCenter(new THREE.Vector3());
     this.heldItem = {
+      id: item.id,
       mesh,
       signature,
       center,
@@ -244,12 +291,183 @@ export class RoomScene {
 
   disable() {
     this.enabled = false;
+    if (this.cameraTransition) this.cameraTransition.resume = false;
     this.requestRender();
     this.pointerLocked = false;
     this.keys.clear();
     this.drag = undefined;
     this.highlight(undefined);
     if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
+  }
+
+  focusPuzzle(objectId: string) {
+    const object = this.objects.get(objectId);
+    if (object?.view.puzzle?.type !== "overlay-align") return false;
+    this.disable();
+    object.mesh.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(object.mesh);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const direction = center.clone().sub(this.camera.position);
+    direction.normalize();
+    const from: CameraPose = { yaw: this.yaw, pitch: this.pitch, fov: this.camera.fov, offset: this.focusOffset.toArray() };
+    const fov = 42;
+    const fitDistance = Math.max(
+      size.y / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)),
+      size.x / (2 * Math.max(this.camera.aspect, 0.1) * Math.tan(THREE.MathUtils.degToRad(fov) / 2)),
+    ) * 1.15;
+    const cameraPosition = center.clone().addScaledVector(direction, -fitDistance);
+    const playerCameraPosition = this.feet.clone();
+    playerCameraPosition.y += EYE_HEIGHT;
+    const to: CameraPose = {
+      yaw: Math.atan2(direction.x, direction.z),
+      pitch: Math.asin(THREE.MathUtils.clamp(direction.y, -1, 1)),
+      fov,
+      offset: cameraPosition.sub(playerCameraPosition).toArray(),
+    };
+    this.puzzleFocus = { objectId, ...from };
+    this.focusedPose = object.view.puzzle.pose;
+    this.cameraTransition = { startedAt: performance.now(), from, to, resume: false };
+    this.renderer.domElement.setAttribute("aria-label", "Focused route board. Drag the tracing sheet; arrow keys move it, R rotates, Enter fastens, Escape exits.");
+    this.renderer.domElement.focus();
+    this.requestRender();
+    return true;
+  }
+
+  exitPuzzleFocus(resume = true) {
+    const focus = this.puzzleFocus;
+    if (!focus) return false;
+    this.puzzleFocus = undefined;
+    this.sheetDrag = undefined;
+    this.focusedPose = undefined;
+    this.renderer.domElement.setAttribute("aria-label", "First-person room view");
+    this.cameraTransition = {
+      startedAt: performance.now(),
+      from: { yaw: this.yaw, pitch: this.pitch, fov: this.camera.fov, offset: this.focusOffset.toArray() },
+      to: { yaw: focus.yaw, pitch: focus.pitch, fov: focus.fov, offset: focus.offset },
+      resume,
+    };
+    this.requestRender();
+    return true;
+  }
+
+  isPuzzleFocused() {
+    return !!this.puzzleFocus;
+  }
+
+  moveFocusedSheet(x: number, y: number, turn = 0) {
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (!object || puzzle?.type !== "overlay-align" || !puzzle.installed) return false;
+    const current = this.focusedPose ?? puzzle.pose;
+    const pose = fitOverlayPose(puzzle, { x: current.x + x, y: current.y + y, turn: current.turn + turn });
+    this.focusedPose = pose;
+    this.previewOverlayPose(object, puzzle, pose);
+    this.handlers.puzzleAction(object.view.id, { type: "transform", pose });
+    return true;
+  }
+
+  installFocusedSheet() {
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (!object || puzzle?.type !== "overlay-align" || puzzle.installed) return false;
+    this.handlers.installPuzzleSheet(object.view.id, puzzle.itemId);
+    return true;
+  }
+
+  submitFocusedPuzzle() {
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (!object || puzzle?.type !== "overlay-align" || !puzzle.installed) return false;
+    this.handlers.puzzleAction(object.view.id, { type: "submit" });
+    return true;
+  }
+
+  resetFocusedPuzzlePreview() {
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (object && puzzle?.type === "overlay-align" && puzzle.installed) {
+      this.focusedPose = puzzle.pose;
+      this.previewOverlayPose(object, puzzle, puzzle.pose);
+    }
+  }
+
+  private focusedObject() {
+    const id = this.puzzleFocus?.objectId;
+    return id ? this.objects.get(id) : undefined;
+  }
+
+  private previewOverlayPose(object: RoomObject, puzzle: Extract<PuzzleView, { type: "overlay-align" }>, pose: OverlayPose) {
+    const overlay = object.mesh.getObjectByName("overlay-state");
+    if (overlay instanceof THREE.Group) {
+      updateOverlayMeshPose(overlay, object.view, puzzle, pose);
+      this.requestRender();
+    }
+  }
+
+  private focusedHit(clientX: number, clientY: number) {
+    const object = this.focusedObject();
+    if (!object) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.puzzlePointer.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.puzzleRaycaster.setFromCamera(this.puzzlePointer, this.camera);
+    this.puzzleHits.length = 0;
+    this.puzzleRaycaster.intersectObject(object.mesh, true, this.puzzleHits);
+    return this.puzzleHits[0]?.object;
+  }
+
+  private focusedBoardPoint(clientX: number, clientY: number) {
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (!object || puzzle?.type !== "overlay-align") return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.puzzlePointer.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.puzzleRaycaster.setFromCamera(this.puzzlePointer, this.camera);
+    const depth = object.view.appearance?.size[2] ?? 0.16;
+    object.mesh.updateMatrixWorld(true);
+    const point = object.mesh.localToWorld(new THREE.Vector3(0, 0, depth * 0.7));
+    const normal = new THREE.Vector3(0, 0, 1).transformDirection(object.mesh.matrixWorld);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+    const worldPoint = this.puzzleRaycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    return worldPoint ? object.mesh.worldToLocal(worldPoint) : undefined;
+  }
+
+  private movePuzzleSheet(event: PointerEvent) {
+    const drag = this.sheetDrag;
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (!drag || !object || puzzle?.type !== "overlay-align") return;
+    const point = this.focusedBoardPoint(event.clientX, event.clientY);
+    if (!point) return;
+    const [cellX, cellY] = overlayCellSize(object.view, puzzle);
+    const pose = fitOverlayPose(puzzle, {
+      x: drag.startPose.x + Math.round((point.x - drag.start.x) / cellX),
+      y: drag.startPose.y + Math.round((point.y - drag.start.y) / cellY),
+      turn: drag.startPose.turn,
+    });
+    drag.pose = pose;
+    this.focusedPose = pose;
+    this.previewOverlayPose(object, puzzle, pose);
+  }
+
+  private finishPuzzleSheetDrag(pointerId: number, commit: boolean) {
+    const drag = this.sheetDrag;
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (!drag || drag.pointerId !== pointerId) return;
+    this.sheetDrag = undefined;
+    if (commit && object && puzzle?.type === "overlay-align" &&
+        (drag.pose.x !== drag.startPose.x || drag.pose.y !== drag.startPose.y || drag.pose.turn !== drag.startPose.turn)) {
+      this.handlers.puzzleAction(object.view.id, { type: "transform", pose: drag.pose });
+    } else {
+      this.resetFocusedPuzzlePreview();
+    }
   }
 
   position(): Vec3 {
@@ -384,6 +602,34 @@ export class RoomScene {
       if (this.enabled && this.pointerLocked) this.look(event.movementX, event.movementY);
     }, options);
     document.addEventListener("keydown", (event) => {
+      if (this.puzzleFocus) {
+        if (event.code === "Escape" && !event.repeat) {
+          event.preventDefault();
+          this.handlers.exitPuzzleFocus();
+        } else if (event.target === canvas && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+          const directions: Record<string, [number, number]> = {
+            ArrowUp: [0, 1],
+            ArrowDown: [0, -1],
+            ArrowLeft: [-1, 0],
+            ArrowRight: [1, 0],
+          };
+          const direction = directions[event.key];
+          if (direction) {
+            event.preventDefault();
+            this.moveFocusedSheet(...direction);
+          } else if (event.code === "KeyR" && !event.repeat) {
+            event.preventDefault();
+            this.moveFocusedSheet(0, 0, 1);
+          } else if (event.code === "KeyI" && !event.repeat) {
+            event.preventDefault();
+            this.installFocusedSheet();
+          } else if (event.code === "Enter" && !event.repeat) {
+            event.preventDefault();
+            this.submitFocusedPuzzle();
+          }
+        }
+        return;
+      }
       if (!this.enabled || event.ctrlKey || event.metaKey || event.altKey) return;
       if (movementKeys.has(event.code)) {
         event.preventDefault();
@@ -416,7 +662,12 @@ export class RoomScene {
   private bindCanvasInput(canvas: HTMLCanvasElement) {
     const options = { signal: this.events.signal };
     canvas.addEventListener("pointerdown", (event) => {
-      if (!this.enabled || event.button !== 0) return;
+      if (event.button !== 0) return;
+      if (this.puzzleFocus) {
+        this.handleFocusedPointerDown(event);
+        return;
+      }
+      if (!this.enabled) return;
       if (this.pointerLocked) {
         this.handlers.interact();
       } else {
@@ -426,6 +677,10 @@ export class RoomScene {
       }
     }, options);
     canvas.addEventListener("pointermove", (event) => {
+      if (this.puzzleFocus) {
+        this.movePuzzleSheet(event);
+        return;
+      }
       if (!this.drag || this.drag.id !== event.pointerId) return;
       const horizontal = event.clientX - this.drag.x;
       const vertical = event.clientY - this.drag.y;
@@ -433,9 +688,37 @@ export class RoomScene {
       this.drag.x = event.clientX;
       this.drag.y = event.clientY;
     }, options);
-    const stopDragging = () => { this.drag = undefined; };
-    canvas.addEventListener("pointerup", stopDragging, options);
-    canvas.addEventListener("lostpointercapture", stopDragging, options);
+    canvas.addEventListener("pointerup", (event) => {
+      this.finishPuzzleSheetDrag(event.pointerId, true);
+      this.drag = undefined;
+    }, options);
+    const cancelDragging = (event: PointerEvent) => {
+      this.finishPuzzleSheetDrag(event.pointerId, false);
+      this.drag = undefined;
+    };
+    canvas.addEventListener("pointercancel", cancelDragging, options);
+    canvas.addEventListener("lostpointercapture", cancelDragging, options);
+  }
+
+  private handleFocusedPointerDown(event: PointerEvent) {
+    const object = this.focusedObject();
+    const puzzle = object?.view.puzzle;
+    if (!object || puzzle?.type !== "overlay-align") return;
+    const hit = this.focusedHit(event.clientX, event.clientY);
+    if (!hit) return;
+    event.preventDefault();
+    this.renderer.domElement.focus();
+    if (hit.name === "route-board-clasp") {
+      this.submitFocusedPuzzle();
+    } else if (puzzle.installed && hit.name === "installed-tracing-sheet") {
+      const start = this.focusedBoardPoint(event.clientX, event.clientY);
+      if (!start) return;
+      const pose = this.focusedPose ?? puzzle.pose;
+      this.sheetDrag = { pointerId: event.pointerId, start, startPose: pose, pose };
+      this.renderer.domElement.setPointerCapture(event.pointerId);
+    } else if (!puzzle.installed) {
+      this.installFocusedSheet();
+    }
   }
 
   private capturePointer() {
@@ -523,6 +806,7 @@ export class RoomScene {
   private updateCamera() {
     this.camera.position.copy(this.feet);
     this.camera.position.y += EYE_HEIGHT;
+    this.camera.position.add(this.focusOffset);
     const horizontal = Math.cos(this.pitch);
     this.camera.lookAt(
       this.camera.position.x + Math.sin(this.yaw) * horizontal,
@@ -584,6 +868,30 @@ export class RoomScene {
     this.rendering = true;
     const delta = this.previousFrame ? Math.min((time - this.previousFrame) / 1000, 0.05) : 0;
     this.previousFrame = time;
+    if (this.cameraTransition) {
+      const transition = this.cameraTransition;
+      const progress = THREE.MathUtils.clamp((time - transition.startedAt) / FOCUS_TRANSITION_MS, 0, 1);
+      const eased = progress * progress * (3 - 2 * progress);
+      const yawDelta = Math.atan2(Math.sin(transition.to.yaw - transition.from.yaw), Math.cos(transition.to.yaw - transition.from.yaw));
+      this.yaw = transition.from.yaw + yawDelta * eased;
+      this.pitch = THREE.MathUtils.lerp(transition.from.pitch, transition.to.pitch, eased);
+      this.camera.fov = THREE.MathUtils.lerp(transition.from.fov, transition.to.fov, eased);
+      this.focusOffset.set(
+        THREE.MathUtils.lerp(transition.from.offset[0], transition.to.offset[0], eased),
+        THREE.MathUtils.lerp(transition.from.offset[1], transition.to.offset[1], eased),
+        THREE.MathUtils.lerp(transition.from.offset[2], transition.to.offset[2], eased),
+      );
+      this.camera.updateProjectionMatrix();
+      this.updateCamera();
+      this.dirty = true;
+      if (progress === 1) {
+        this.cameraTransition = undefined;
+        if (transition.resume) {
+          this.enabled = true;
+          this.positionHeldItem();
+        }
+      }
+    }
     if (this.enabled) {
       this.walk(delta);
       if (time - this.lastSentAt >= MOVE_INTERVAL && (!this.feet.equals(this.lastSent) || this.yaw !== this.lastYaw)) {
@@ -631,7 +939,7 @@ export class RoomScene {
     this.inspectionDirty = false;
     this.rendering = false;
     const pendingMove = this.enabled && (!this.feet.equals(this.lastSent) || this.yaw !== this.lastYaw);
-    if (interpolating || pendingMove || (this.enabled && this.keys.size > 0)) {
+    if (this.cameraTransition || interpolating || pendingMove || (this.enabled && this.keys.size > 0)) {
       this.frameId = requestAnimationFrame(this.render);
     }
   };

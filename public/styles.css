@@ -213,10 +213,34 @@ h2 { font: 400 2rem/1.05 Georgia, serif; letter-spacing: -0.025em; }
 .screen-action { display: inline-flex; align-items: center; gap: 0.45rem; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; }
+body[data-puzzle-focus] #hud .hud-actions,
+body[data-puzzle-focus] #crosshair,
+body[data-puzzle-focus] #prompt,
+body[data-puzzle-focus] #inventory-hud { visibility: hidden; }
 .hud-top { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.75rem; }
 .hud-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .hud-button { pointer-events: auto; }
 #session { font-size: 0.875rem; }
+
+#puzzle-focus {
+  position: fixed;
+  z-index: 2;
+  top: 0.75rem;
+  left: 0.75rem;
+  width: min(23rem, calc(100vw - 1.5rem));
+  padding: 0.9rem;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  color: var(--espresso);
+  background: #fffaf0f2;
+  box-shadow: 0 0.5rem 1.5rem #100b0866;
+}
+
+#puzzle-focus h2 { font-size: 1.35rem; }
+#puzzle-focus-instructions { margin-top: 0.35rem; color: var(--warm-brown); font-size: 0.875rem; }
+#puzzle-focus-error { margin-top: 0.35rem; color: var(--brick-red); }
+.puzzle-focus-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.65rem; }
+.puzzle-focus-actions button { min-height: 2.4rem; padding: 0.4rem 0.6rem; font-size: 0.85rem; }
 
 .tag, #controls, #inventory-selection {
   border: 1px solid var(--control-border);

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { DEFAULT_OBJECT_TEMPLATES } from "../src/shared/object-catalog.js";
 import type { ObjectView } from "../src/shared/protocol.js";
-import { createMaterials, createObjectMesh, updateObjectMesh } from "../src/client/room-meshes.js";
+import { createMaterials, createObjectMesh, overlayCellSize, updateObjectMesh, updateOverlayMeshPose } from "../src/client/room-meshes.js";
 import { RoomScene } from "../src/client/room-scene.js";
 
 function object(templateId: string): ObjectView {
@@ -70,8 +70,19 @@ test("Sherlock collection builds visible emblems, clue surfaces, and movable par
     assert.ok(tileSize.y < 0.03, "tile remains a thin, flat piece");
     assert.ok(tile.getObjectByName("placed-tile-face"), "emblem is presented on the tile's upward-facing surface");
   }
-  const board = createObjectMesh({ ...object("london-route-board"), puzzle: { type: "overlay-align", itemId: "route-tracing-sheet", grid: [9, 7], sheet: [4, 4], pose: { x: 4, y: 1, turn: 1 }, installed: true, registrations: [] } }, shared);
+  const boardView = { ...object("london-route-board"), puzzle: { type: "overlay-align" as const, itemId: "route-tracing-sheet", grid: [9, 7] as [number, number], sheet: [4, 4] as [number, number], pose: { x: 4, y: 1, turn: 1 }, installed: true, registrations: [] } };
+  const board = createObjectMesh(boardView, shared);
   assert.ok(board.getObjectByName("installed-tracing-sheet"));
+  assert.ok(board.getObjectByName("route-board-clasp"));
+  const overlay = board.getObjectByName("overlay-state") as THREE.Group;
+  const paper = overlay.getObjectByName("tracing-paper")!;
+  const overlayBefore = overlay.position.clone();
+  const [cellX, cellY] = overlayCellSize(boardView, boardView.puzzle);
+  const nextPose = { x: 5, y: 2, turn: 2 };
+  updateOverlayMeshPose(overlay, boardView, boardView.puzzle, nextPose);
+  assert.ok(Math.abs(overlay.position.x - overlayBefore.x - cellX) < 1e-8);
+  assert.ok(Math.abs(overlay.position.y - overlayBefore.y - cellY) < 1e-8);
+  assert.equal(paper.rotation.z, Math.PI);
 });
 
 test("Sherlock magnifier has a horizontal glass lens, raised rim, and attached handle", () => {

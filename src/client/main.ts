@@ -1,5 +1,5 @@
 import { INVENTORY_SLOT_COUNT } from "../shared/protocol.js";
-import type { ClientMessage, ObjectView, RoomInfo, RoomStateView, ServerMessage } from "../shared/protocol.js";
+import type { ClientMessage, ObjectView, PuzzleAction, RoomInfo, RoomStateView, ServerMessage } from "../shared/protocol.js";
 import { keyForInteraction } from "./inventory.js";
 import { clearCachedRecentSession, forgetSession, recentSessions, RECENT_SESSION_PREFIX, rememberSession } from "./recent-sessions.js";
 import { RoomScene } from "./room-scene.js";
@@ -60,6 +60,14 @@ const puzzleTitle = element("puzzle-title");
 const puzzleContent = element("puzzle-content");
 const puzzleError = element("puzzle-error");
 const closePuzzleButton = element<HTMLButtonElement>("close-puzzle");
+const puzzleFocus = element<HTMLElement>("puzzle-focus");
+const puzzleFocusTitle = element("puzzle-focus-title");
+const puzzleFocusInstructions = element("puzzle-focus-instructions");
+const puzzleFocusError = element("puzzle-focus-error");
+const puzzleFocusInstall = element<HTMLButtonElement>("puzzle-focus-install");
+const puzzleFocusRotate = element<HTMLButtonElement>("puzzle-focus-rotate");
+const puzzleFocusSubmit = element<HTMLButtonElement>("puzzle-focus-submit");
+const puzzleFocusExit = element<HTMLButtonElement>("puzzle-focus-exit");
 const journal = element<HTMLDialogElement>("clue-journal");
 const journalTitle = element("journal-title");
 const journalList = element("journal-list");
@@ -94,6 +102,7 @@ let state: RoomStateView | undefined;
 let localPlayerId: string | undefined;
 let pendingLock: string | undefined;
 let stationPanel: PuzzlePanel | undefined;
+let focusedPuzzleId: string | undefined;
 let inspectedItemId: string | undefined;
 let inspectingRoomObject = false;
 let journalOpenedFromMenu = false;
@@ -222,6 +231,7 @@ function renderInventory() {
   if (inspectedItemId && !inspectedItem && !state?.complete && !state?.expired) closePuzzle(false);
   displayMessage(inventorySelection, selectedItem ? `${titleFromId(selectedItem.id)} · Space Inspect · Q Drop` : "");
   scene?.setHeldItem(inspectedItem ?? selectedItem);
+  updateFocusedPuzzle();
 }
 
 function selectInventorySlot(index: number) {
@@ -366,7 +376,7 @@ function send(message: ClientMessage) {
 
 function sendInteraction(message: ClientMessage) {
   if (!scene) return;
-  send({ type: "move", position: scene.position(), yaw: scene.facing() });
+  if (!scene.isPuzzleFocused()) send({ type: "move", position: scene.position(), yaw: scene.facing() });
   send(message);
 }
 
@@ -412,12 +422,19 @@ function receive(message: ServerMessage) {
     }
     case "error":
       if (puzzle.open) displayMessage(puzzleError, message.message);
+      else if (focusedPuzzleId) {
+        scene?.resetFocusedPuzzlePreview();
+        displayMessage(puzzleFocusError, message.message);
+      }
       else if (page === "play") notify(message.message);
       break;
   }
 }
 
 function applySnapshot(message: Extract<ServerMessage, { type: "snapshot" }>) {
+  focusedPuzzleId = undefined;
+  puzzleFocus.hidden = true;
+  document.body?.removeAttribute("data-puzzle-focus");
   lastHandshake = { type: "resume", token: message.rejoinToken };
   if (localPlayerId !== message.player.id) selectedInventorySlot = 0;
   localPlayerId = message.player.id;
@@ -446,6 +463,14 @@ function applySnapshot(message: Extract<ServerMessage, { type: "snapshot" }>) {
       inspectHeldItem,
       journal: openJournal,
       pause: openSessionMenu,
+      exitPuzzleFocus: () => closeFocusedPuzzle(),
+      installPuzzleSheet: (objectId, itemId) => {
+        const index = state?.heldItems.findIndex(({ id }) => id === itemId) ?? -1;
+        if (index < 0) return;
+        if (selectedInventorySlot !== index) selectInventorySlot(index);
+        sendInteraction({ type: "puzzleAction", objectId, action: { type: "install", itemId } });
+      },
+      puzzleAction: (objectId, action: PuzzleAction) => sendInteraction({ type: "puzzleAction", objectId, action }),
     });
     scene.updatePlayers(message.players);
     applyState(message.state);
@@ -470,6 +495,7 @@ function applyState(next: RoomStateView) {
   renderInventory();
 
   if (next.complete || next.expired) {
+    closeFocusedPuzzle(false);
     scene?.disable();
     dismissDialogs();
     resultTitle.textContent = next.expired ? "Time’s up" : completionMessage ?? "Room escaped";
@@ -479,6 +505,7 @@ function applyState(next: RoomStateView) {
   } else if (pendingLock && next.objects.some((object) => object.id === pendingLock && object.open)) {
     closePuzzle();
   } else {
+    updateFocusedPuzzle();
     updateStation();
   }
 }
@@ -559,6 +586,42 @@ function closePuzzle(capture = true) {
   if (page === "play") scene?.enable(capture);
 }
 
+function closeFocusedPuzzle(resume = true) {
+  if (!focusedPuzzleId) return;
+  focusedPuzzleId = undefined;
+  puzzleFocus.hidden = true;
+  document.body?.removeAttribute("data-puzzle-focus");
+  displayMessage(puzzleFocusError, "");
+  scene?.exitPuzzleFocus(resume);
+  if (!resume) scene?.disable();
+}
+
+function updateFocusedPuzzle() {
+  if (!focusedPuzzleId || !state) return;
+  if (state.complete || state.expired) {
+    closeFocusedPuzzle(false);
+    return;
+  }
+  const object = state.objects.find(({ id }) => id === focusedPuzzleId);
+  if (object?.puzzle?.type !== "overlay-align" || object.open) {
+    closeFocusedPuzzle();
+    return;
+  }
+  const view = object.puzzle;
+  const hasSheet = state.heldItems.some(({ id }) => id === view.itemId);
+  puzzleFocusTitle.textContent = puzzleStationTitle(view);
+  puzzleFocusInstall.hidden = view.installed;
+  puzzleFocusInstall.disabled = !hasSheet;
+  puzzleFocusRotate.hidden = !view.installed;
+  puzzleFocusRotate.disabled = !view.installed;
+  puzzleFocusSubmit.hidden = !view.installed;
+  puzzleFocusSubmit.disabled = !view.installed;
+  puzzleFocusInstructions.textContent = view.installed
+    ? "Drag the tracing sheet on the board. Use the clasp to check the alignment; arrow keys move the sheet and R rotates it."
+    : hasSheet ? "Click the board or install the tracing sheet with I."
+      : "Find and pick up the tracing sheet, then bring it to this board.";
+}
+
 function resetPuzzle() {
   pendingLock = undefined;
   stationPanel?.dispose();
@@ -575,6 +638,14 @@ function updateStation() {
 
 function openStation(object: ObjectView) {
   if (!object.puzzle || !state) return;
+  if (object.puzzle.type === "overlay-align" && scene?.focusPuzzle(object.id)) {
+    focusedPuzzleId = object.id;
+    puzzleFocus.hidden = false;
+    document.body?.setAttribute("data-puzzle-focus", "true");
+    displayMessage(puzzleFocusError, "");
+    updateFocusedPuzzle();
+    return;
+  }
   const inspect = (toolId: string) => {
     displayMessage(puzzleError, "");
     sendInteraction({ type: "inspect", objectId: object.id, toolId });
@@ -825,6 +896,19 @@ puzzle.addEventListener("keydown", (event) => {
   event.stopPropagation();
   if (!event.repeat) closePuzzle();
 });
+puzzleFocusInstall.addEventListener("click", () => {
+  displayMessage(puzzleFocusError, "");
+  scene?.installFocusedSheet();
+});
+puzzleFocusRotate.addEventListener("click", () => {
+  displayMessage(puzzleFocusError, "");
+  scene?.moveFocusedSheet(0, 0, 1);
+});
+puzzleFocusSubmit.addEventListener("click", () => {
+  displayMessage(puzzleFocusError, "");
+  scene?.submitFocusedPuzzle();
+});
+puzzleFocusExit.addEventListener("click", () => closeFocusedPuzzle());
 element("open-journal").addEventListener("click", openJournal);
 element("session-journal").addEventListener("click", openJournal);
 element("completed-journal").addEventListener("click", openJournal);

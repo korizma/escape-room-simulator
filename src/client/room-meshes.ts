@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { ObjectView, RoomSize, Vec3 } from "../shared/protocol.js";
+import type { ObjectView, OverlayPose, PuzzleView, RoomSize, Vec3 } from "../shared/protocol.js";
 import { getDefaultAppearance } from "../shared/object-catalog.js";
 import type { ObjectAppearance } from "../shared/object-catalog.js";
 import { TextTextureCache } from "./text-texture-cache.js";
@@ -253,6 +253,27 @@ function clearDynamicGroup(parent: THREE.Group, name: string) {
   return dynamic;
 }
 
+type OverlayAlign = Extract<PuzzleView, { type: "overlay-align" }>;
+
+export function overlayCellSize(object: ObjectView, puzzle: OverlayAlign): [number, number] {
+  const [w, h] = object.appearance?.size ?? [1.55, 1.15, 0.16];
+  return [
+    w * 0.87 * 0.8 / (puzzle.grid[0] - 1),
+    h * 0.84 * (450 / 700) / (puzzle.grid[1] - 1),
+  ];
+}
+
+export function updateOverlayMeshPose(overlay: THREE.Group, object: ObjectView, puzzle: OverlayAlign, pose: OverlayPose) {
+  const [w, h, d] = object.appearance?.size ?? [1.55, 1.15, 0.16];
+  const [cellX, cellY] = overlayCellSize(object, puzzle);
+  const mapWidth = w * 0.87, mapHeight = h * 0.84;
+  overlay.position.set(-mapWidth * 0.4 + pose.x * cellX,
+    h / 2 + mapHeight * (0.5 - 580 / 700) + pose.y * cellY, d * 0.7);
+  overlay.scale.set(cellX, cellY, 1);
+  const paper = overlay.getObjectByName("tracing-paper");
+  if (paper) paper.rotation.z = pose.turn * Math.PI / 2;
+}
+
 function updateSherlockPuzzleState(group: THREE.Group, object: ObjectView, shared: Materials) {
   if (group.userData.objectModel === "dispatch-box") {
     const state = clearDynamicGroup(group.getObjectByName("slot-state") as THREE.Group, "slot-filled-state");
@@ -285,14 +306,9 @@ function updateSherlockPuzzleState(group: THREE.Group, object: ObjectView, share
     const overlay = clearDynamicGroup(group, "overlay-state");
     const puzzle = object.puzzle;
     if (puzzle?.type !== "overlay-align" || !puzzle.installed) return;
-    const [w, h, d] = object.appearance?.size ?? [1.55, 1.15, 0.16];
-    const mapWidth = w * 0.87, mapHeight = h * 0.84;
-    const cellX = mapWidth * 0.8 / (puzzle.grid[0] - 1);
-    const cellY = mapHeight * (450 / 700) / (puzzle.grid[1] - 1);
-    overlay.position.set(-mapWidth * 0.4 + puzzle.pose.x * cellX,
-      h / 2 + mapHeight * (0.5 - 580 / 700) + puzzle.pose.y * cellY, d * 0.7);
-    overlay.scale.set(cellX, cellY, 1);
-    const paper = new THREE.Group(); paper.rotation.z = puzzle.pose.turn * Math.PI / 2; overlay.add(paper);
+    const paper = new THREE.Group();
+    paper.name = "tracing-paper";
+    overlay.add(paper);
     let paperMaterial = group.userData.overlayPaperMaterial as THREE.MeshStandardMaterial | undefined;
     if (!paperMaterial) {
       paperMaterial = new THREE.MeshStandardMaterial({ color: 0xded5bd, transparent: true, opacity: 0.73, side: THREE.DoubleSide, roughness: 0.95 });
@@ -312,6 +328,7 @@ function updateSherlockPuzzleState(group: THREE.Group, object: ObjectView, share
     }
     const sheet = new THREE.Mesh(new THREE.ShapeGeometry(shape), paperMaterial);
     sheet.name = "installed-tracing-sheet"; paper.add(sheet);
+    updateOverlayMeshPose(overlay, object, puzzle, puzzle.pose);
   }
 }
 
@@ -404,6 +421,10 @@ function buildRouteBoard(group: THREE.Group, materials: ObjectMaterials, [w, h, 
   addBox(group, materials.panel, [w * 0.9, h * 0.87, d * 0.16], [0, h / 2, d * 0.57]);
   addClueSurface(group, [w * 0.87, h * 0.84], [0, h / 2, d * 0.66]);
   addBox(group, materials.body, [w * 0.7, h * 0.045, d * 0.34], [0, h * 0.08, d * 0.62]);
+  const clasp = new THREE.Mesh(new THREE.BoxGeometry(w * 0.1, h * 0.06, d * 0.18), materials.detail);
+  clasp.name = "route-board-clasp";
+  clasp.position.set(w * 0.28, h * 0.08, d * 0.72);
+  group.add(clasp);
 }
 
 function buildTelegraph(group: THREE.Group, materials: ObjectMaterials, [w, h, d]: Vec3) {
